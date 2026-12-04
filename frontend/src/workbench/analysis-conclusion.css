@@ -68,7 +68,7 @@
 .analysis-conclusion-content > .studio-table-note {
   margin-top: 12px;
 }
-@media (max-width: 700px) {
+@container workbench (max-width: 700px) {
   .analysis-conclusion[data-slot="card"] {
     padding: 14px;
   }

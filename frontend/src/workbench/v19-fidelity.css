@@ -7,6 +7,7 @@
   --line: #cbd7e2;
   --canvas: #e9edf0;
   --radius: 7px;
+  --workbench-canvas-width: 1600px;
 }
 body {
   background: #e9edf0;
@@ -15,6 +16,19 @@ body {
     13px/1.6 "Microsoft YaHei",
     "微软雅黑",
     sans-serif;
+}
+/* Shared width queries fall back to the visible frame for portaled controls. */
+body,
+#root {
+  container: workbench / inline-size;
+}
+/* Desktop browser zoom changes how much of the workbench is visible. The
+   document provides horizontal scrolling while the canvas keeps its layout. */
+@media not (pointer: coarse) {
+  #root:has(> .v19-fidelity-shell) {
+    inline-size: var(--workbench-canvas-width);
+    margin-inline: auto;
+  }
 }
 .v19-fidelity-shell.app-shell {
   background: #e9edf0;
@@ -159,7 +173,7 @@ body {
 .v19-fidelity-shell main.page {
   padding: 18px 28px 80px;
   margin: auto;
-  max-width: 1600px;
+  max-width: var(--workbench-canvas-width);
   min-width: 0;
   width: 100%;
 }
@@ -260,7 +274,7 @@ body {
 .v19-org-values small {
   color: #65717c;
 }
-@media (max-width: 760px) {
+@container workbench (max-width: 760px) {
   .v19-org-grid {
     grid-template-columns: 1fr;
   }
@@ -353,7 +367,7 @@ body {
     gap: 12px;
   }
 }
-@media (max-width: 1200px) {
+@container workbench (max-width: 1200px) {
   .v19-appnav {
     grid-template-columns: minmax(0, 1fr) auto;
     padding: 10px 20px 0;
@@ -388,7 +402,7 @@ body {
     padding: 20px 20px 65px;
   }
 }
-@media (max-width: 760px) {
+@container workbench (max-width: 760px) {
   .v19-preview-strip {
     padding: 5px 14px;
     gap: 5px;

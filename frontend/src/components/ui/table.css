@@ -86,7 +86,7 @@
 
 /* Two frozen columns would occupy the entire phone viewport. Keep the whole
    header frozen vertically, but let every column scroll horizontally. */
-@media (max-width: 640px) {
+@container workbench (max-width: 640px) {
   [data-slot="table"] :is(th, td) {
     position: static !important;
   }

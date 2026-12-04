@@ -110,6 +110,8 @@ shadcn 统一调整需运行 `npm test`、`npm run build`、`npm run check:bundl
 
 ## 本地直接验收
 
+桌面工作台在独立页面和 OnePage iframe 中均使用 1600 CSS 像素画布。浏览器缩放时导航、表格和图表整体缩放，超出可见区的内容可横向滚动。触屏窄屏保留自适应布局。
+
 使用 `backend/tests/v20_prototype_fixture.py` 启动V20 独立原型数据预览，无需登录或帆软跳转，直接打开 `http://127.0.0.1:8019/`。顶部切换原型中的 Owner、部门负责人、管理层和管理员，账号使用本地合成身份；刷新保留本次浏览器会话所选角色。
 
 ```powershell
