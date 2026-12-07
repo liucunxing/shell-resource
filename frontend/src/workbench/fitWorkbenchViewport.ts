@@ -1,3 +1,11 @@
+const SCREEN_CHECK_INTERVAL_MS = 500;
+const SCREEN_RESIZE_SETTLE_MS = 1000;
+
+function getScreenGeometry() {
+  const { width, height, availWidth, availHeight } = window.screen;
+  return `${width}x${height}/${availWidth}x${availHeight}`;
+}
+
 export function fitWorkbenchViewport(root: HTMLElement) {
   const baseWidth = Number.parseFloat(
     getComputedStyle(root).getPropertyValue("--workbench-canvas-width"),
@@ -8,10 +16,10 @@ export function fitWorkbenchViewport(root: HTMLElement) {
     width: number;
     height: number;
     density: number;
-    availableWidth: number;
-    screenSize: string;
+    screenGeometry: string;
   } | undefined;
   let frame = 0;
+  let refitUntil = 0;
 
   const fit = () => {
     frame = 0;
@@ -26,16 +34,19 @@ export function fitWorkbenchViewport(root: HTMLElement) {
     const availableWidth = Math.min(width, document.body.clientWidth);
     if (availableWidth <= 1 || height <= 1) return;
     const density = window.devicePixelRatio;
-    const screenSize = `${window.screen.width}x${window.screen.height}`;
-    // A new display or emulated device is a new opening. The screen size is
-    // independent of the workbench frame and desktop browser zoom.
-    if (opening?.screenSize !== screenSize) {
-      opening = { width, height, density, availableWidth, screenSize };
+    const screenGeometry = getScreenGeometry();
+    const now = performance.now();
+    if (opening && opening.screenGeometry !== screenGeometry) {
+      // The screen and OnePage iframe can report their new dimensions in
+      // separate frames. Keep updating the fit while the iframe settles.
+      refitUntil = now + SCREEN_RESIZE_SETTLE_MS;
     }
-
-    // Continue fitting loaded content to the opening viewport. Later window
-    // resizing or browser zoom pans and scales this same layout.
-    if (width !== opening.width || height !== opening.height || density !== opening.density) return;
+    if (!opening || now < refitUntil) {
+      opening = { width, height, density, screenGeometry };
+    } else if (width !== opening.width || height !== opening.height || density !== opening.density) {
+      // Ordinary window resizing or browser zoom keeps the current fit.
+      return;
+    }
 
     root.style.removeProperty("--workbench-layout-width");
     const tables = root.querySelectorAll<HTMLElement>(
@@ -49,11 +60,16 @@ export function fitWorkbenchViewport(root: HTMLElement) {
 
     // Fit the full canvas width. Long pages keep their document scroll so
     // additional rows never make the workspace narrower or harder to read.
-    const scale = (opening.availableWidth - 1) / Math.max(1, root.scrollWidth);
+    const scale = (availableWidth - 1) / Math.max(1, root.scrollWidth);
     documentElement.style.setProperty("--workbench-frame-scale", String(scale));
   };
   const scheduleFit = () => {
     if (!frame) frame = requestAnimationFrame(fit);
+  };
+  const checkScreenGeometry = () => {
+    if (!document.hidden && opening && opening.screenGeometry !== getScreenGeometry()) {
+      scheduleFit();
+    }
   };
   new ResizeObserver(scheduleFit).observe(root);
   new MutationObserver(scheduleFit).observe(root, {
@@ -65,4 +81,9 @@ export function fitWorkbenchViewport(root: HTMLElement) {
   });
   window.addEventListener("resize", scheduleFit);
   window.visualViewport?.addEventListener("resize", scheduleFit);
+  const screen = window.screen as Screen & Partial<EventTarget>;
+  screen.addEventListener?.("change", scheduleFit);
+  // Some embedded browsers update the screen values without a change event.
+  document.addEventListener("visibilitychange", checkScreenGeometry);
+  window.setInterval(checkScreenGeometry, SCREEN_CHECK_INTERVAL_MS);
 }
