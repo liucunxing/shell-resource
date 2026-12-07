@@ -36,6 +36,9 @@ html:has(#root > .v19-fidelity-shell) {
 .v19-fidelity-shell .page {
   --workbench-table-max-height: none;
 }
+.v19-fidelity-shell .page :is(.table-scroll, [data-slot="table-container"]) {
+  overscroll-behavior-y: auto;
+}
 .v19-fidelity-shell .planning-versions-scroll .table-sort-button {
   white-space: nowrap;
 }

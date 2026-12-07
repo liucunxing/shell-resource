@@ -47,12 +47,9 @@ export function fitWorkbenchViewport(root: HTMLElement) {
       root.style.setProperty("--workbench-layout-width", `${baseWidth + extraWidth + 1}px`);
     }
 
-    // Scroll dimensions are in layout units, before CSS zoom. Leave one
-    // viewport pixel for rounding of fractional borders and glyphs.
-    const scale = Math.min(
-      (opening.availableWidth - 1) / Math.max(1, root.scrollWidth),
-      (opening.height - 1) / Math.max(1, root.scrollHeight),
-    );
+    // Fit the full canvas width. Long pages keep their document scroll so
+    // additional rows never make the workspace narrower or harder to read.
+    const scale = (opening.availableWidth - 1) / Math.max(1, root.scrollWidth);
     documentElement.style.setProperty("--workbench-frame-scale", String(scale));
   };
   const scheduleFit = () => {
