@@ -48,19 +48,8 @@ export function fitWorkbenchViewport(root: HTMLElement) {
       return;
     }
 
-    root.style.removeProperty("--workbench-layout-width");
-    const tables = root.querySelectorAll<HTMLElement>(
-      'main :is(.table-scroll, [data-slot="table-container"][data-table-scroll="self"])',
-    );
-    const extraWidth = Math.max(0, ...Array.from(tables, (table) => table.scrollWidth - table.clientWidth));
-    if (extraWidth > 0) {
-      // Wide business tables extend the canvas so their final column fits too.
-      root.style.setProperty("--workbench-layout-width", `${baseWidth + extraWidth + 1}px`);
-    }
-
-    // Fit the full canvas width. Long pages keep their document scroll so
-    // additional rows never make the workspace narrower or harder to read.
-    const scale = (availableWidth - 1) / Math.max(1, root.scrollWidth);
+    // All pages share one canvas size. Wide tables scroll inside their own regions.
+    const scale = (availableWidth - 1) / baseWidth;
     documentElement.style.setProperty("--workbench-frame-scale", String(scale));
   };
   const scheduleFit = () => {
@@ -72,13 +61,7 @@ export function fitWorkbenchViewport(root: HTMLElement) {
     }
   };
   new ResizeObserver(scheduleFit).observe(root);
-  new MutationObserver(scheduleFit).observe(root, {
-    childList: true,
-    subtree: true,
-    characterData: true,
-    attributes: true,
-    attributeFilter: ["hidden"],
-  });
+  new MutationObserver(scheduleFit).observe(root, { childList: true });
   window.addEventListener("resize", scheduleFit);
   window.visualViewport?.addEventListener("resize", scheduleFit);
   const screen = window.screen as Screen & Partial<EventTarget>;

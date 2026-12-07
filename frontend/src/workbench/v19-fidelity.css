@@ -29,15 +29,9 @@ html:has(#root > .v19-fidelity-shell) {
   scrollbar-gutter: stable;
 }
 #root:has(> .v19-fidelity-shell) {
-  inline-size: var(--workbench-layout-width, var(--workbench-canvas-width));
+  inline-size: var(--workbench-canvas-width);
   margin-inline: auto;
   zoom: var(--workbench-frame-scale, 1);
-}
-.v19-fidelity-shell .page {
-  --workbench-table-max-height: none;
-}
-.v19-fidelity-shell .page :is(.table-scroll, [data-slot="table-container"]) {
-  overscroll-behavior-y: auto;
 }
 .v19-fidelity-shell .planning-versions-scroll .table-sort-button {
   white-space: nowrap;
