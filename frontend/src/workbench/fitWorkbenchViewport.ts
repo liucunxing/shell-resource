@@ -23,9 +23,8 @@ export function fitWorkbenchViewport(root: HTMLElement) {
 
   const positionDialogs = () => {
     const rect = root.getBoundingClientRect();
-    const left = Math.max(0, rect.left);
-    const right = Math.min(document.documentElement.clientWidth, rect.right);
-    document.documentElement.style.setProperty("--workbench-dialog-center", `${(left + Math.max(left, right)) / 2}px`);
+    const center = (rect.left + rect.right) / 2;
+    document.documentElement.style.setProperty("--workbench-dialog-center", `${center}px`);
   };
 
   const fit = () => {
