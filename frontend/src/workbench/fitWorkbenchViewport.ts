@@ -4,17 +4,34 @@ export function fitWorkbenchViewport(root: HTMLElement) {
   );
   if (!(baseWidth > 0)) return;
 
-  let opening: { width: number; height: number; density: number; availableWidth: number } | undefined;
+  let opening: {
+    width: number;
+    height: number;
+    density: number;
+    availableWidth: number;
+    screenSize: string;
+  } | undefined;
   let frame = 0;
 
   const fit = () => {
     frame = 0;
     if (!root.querySelector(":scope > .v19-fidelity-shell")) return;
 
-    const { innerWidth: width, innerHeight: height, devicePixelRatio: density } = window;
-    const availableWidth = document.body.clientWidth;
+    const documentElement = document.documentElement;
+    const visual = window.visualViewport;
+    // Touch emulation can temporarily zoom out to fit the old oversized
+    // canvas. Undo that factor to recover the device's viewport dimensions.
+    const width = visual && visual.scale < 1 ? Math.round(visual.width * visual.scale) : window.innerWidth;
+    const height = visual && visual.scale < 1 ? Math.round(visual.height * visual.scale) : window.innerHeight;
+    const availableWidth = Math.min(width, document.body.clientWidth);
     if (availableWidth <= 1 || height <= 1) return;
-    opening ??= { width, height, density, availableWidth };
+    const density = window.devicePixelRatio;
+    const screenSize = `${window.screen.width}x${window.screen.height}`;
+    // A new display or emulated device is a new opening. The screen size is
+    // independent of the workbench frame and desktop browser zoom.
+    if (opening?.screenSize !== screenSize) {
+      opening = { width, height, density, availableWidth, screenSize };
+    }
 
     // Continue fitting loaded content to the opening viewport. Later window
     // resizing or browser zoom pans and scales this same layout.
@@ -36,7 +53,7 @@ export function fitWorkbenchViewport(root: HTMLElement) {
       (opening.availableWidth - 1) / Math.max(1, root.scrollWidth),
       (opening.height - 1) / Math.max(1, root.scrollHeight),
     );
-    document.documentElement.style.setProperty("--workbench-frame-scale", String(scale));
+    documentElement.style.setProperty("--workbench-frame-scale", String(scale));
   };
   const scheduleFit = () => {
     if (!frame) frame = requestAnimationFrame(fit);
@@ -50,4 +67,5 @@ export function fitWorkbenchViewport(root: HTMLElement) {
     attributeFilter: ["hidden"],
   });
   window.addEventListener("resize", scheduleFit);
+  window.visualViewport?.addEventListener("resize", scheduleFit);
 }
