@@ -21,6 +21,13 @@ export function fitWorkbenchViewport(root: HTMLElement) {
   let frame = 0;
   let refitUntil = 0;
 
+  const positionDialogs = () => {
+    const rect = root.getBoundingClientRect();
+    const left = Math.max(0, rect.left);
+    const right = Math.min(document.documentElement.clientWidth, rect.right);
+    document.documentElement.style.setProperty("--workbench-dialog-center", `${(left + Math.max(left, right)) / 2}px`);
+  };
+
   const fit = () => {
     frame = 0;
     if (!root.querySelector(":scope > .v19-fidelity-shell")) return;
@@ -51,6 +58,7 @@ export function fitWorkbenchViewport(root: HTMLElement) {
     // All pages share one canvas size. Wide tables scroll inside their own regions.
     const scale = (availableWidth - 1) / baseWidth;
     documentElement.style.setProperty("--workbench-frame-scale", String(scale));
+    positionDialogs();
   };
   const scheduleFit = () => {
     if (!frame) frame = requestAnimationFrame(fit);
@@ -63,6 +71,8 @@ export function fitWorkbenchViewport(root: HTMLElement) {
   new ResizeObserver(scheduleFit).observe(root);
   new MutationObserver(scheduleFit).observe(root, { childList: true });
   window.addEventListener("resize", scheduleFit);
+  window.addEventListener("resize", positionDialogs);
+  window.addEventListener("scroll", positionDialogs, { passive: true });
   window.visualViewport?.addEventListener("resize", scheduleFit);
   const screen = window.screen as Screen & Partial<EventTarget>;
   screen.addEventListener?.("change", scheduleFit);

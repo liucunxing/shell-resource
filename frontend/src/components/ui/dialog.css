@@ -1,10 +1,14 @@
 /* Shared modal geometry and Shell treatment, including portalled content. */
 [data-slot="dialog-content"][data-dialog-size],
 [data-slot="alert-dialog-content"][data-size] {
+  --modal-scale: var(--workbench-frame-scale, 1);
+  zoom: var(--modal-scale);
+  left: calc(var(--workbench-dialog-center, 50vw) / var(--modal-scale));
+  top: calc(50dvh / var(--modal-scale));
   --dialog-width: 560px;
-  width: min(var(--dialog-width), calc(100vw - 48px));
-  max-width: calc(100vw - 48px);
-  max-height: min(80dvh, 820px);
+  width: min(var(--dialog-width), calc((100vw - 48px) / var(--modal-scale)));
+  max-width: calc((100vw - 48px) / var(--modal-scale));
+  max-height: min(calc(80dvh / var(--modal-scale)), 820px);
   height: auto;
   min-height: 0;
   border: 1px solid #d5dde2;
@@ -44,9 +48,9 @@
 @media (max-width: 600px), (max-height: 600px) {
   [data-slot="dialog-content"][data-dialog-size],
   [data-slot="alert-dialog-content"][data-size] {
-    width: min(var(--dialog-width), calc(100vw - 32px));
-    max-width: calc(100vw - 32px);
-    max-height: calc(100dvh - 48px);
+    width: min(var(--dialog-width), calc((100vw - 32px) / var(--modal-scale)));
+    max-width: calc((100vw - 32px) / var(--modal-scale));
+    max-height: calc((100dvh - 48px) / var(--modal-scale));
     padding: 18px;
     gap: 14px;
   }
