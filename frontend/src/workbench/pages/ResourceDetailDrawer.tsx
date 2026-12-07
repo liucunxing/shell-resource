@@ -318,7 +318,7 @@ function ResourceDetailContent({
   const [cohortDimension, setCohortDimension] = useState<CohortDimension>(() =>
     defaultCohortDimension(detail.cohortFilteredDimensions),
   );
-  const [width, setWidth] = useState(() => Math.round(window.innerWidth * 0.7));
+  const [width, setWidth] = useState<number>();
   const previous = useRef(
     typeof document === "undefined"
       ? null
@@ -1032,7 +1032,7 @@ function ResourceDetailContent({
       <SheetContent
         className="resource-detail-drawer"
         data-detail-kind={current.type}
-        style={{ "--detail-width": `${width}px` } as CSSProperties}
+        style={width == null ? undefined : { "--detail-width": `${width}px` } as CSSProperties}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           if (previous.current?.isConnected) previous.current.focus();
@@ -1043,12 +1043,13 @@ function ResourceDetailContent({
           role="separator"
           aria-label="调整详情宽度"
           aria-orientation="vertical"
-          aria-valuenow={width}
+          aria-valuenow={width ?? Math.round(window.innerWidth * 0.7)}
           tabIndex={0}
           onKeyDown={(event) => {
             if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
               event.preventDefault();
-              resize(width + (event.key === "ArrowLeft" ? 40 : -40));
+              const drawerWidth = event.currentTarget.parentElement!.getBoundingClientRect().width;
+              resize(Math.round(drawerWidth) + (event.key === "ArrowLeft" ? 40 : -40));
             }
           }}
           onPointerDown={(event) => {
