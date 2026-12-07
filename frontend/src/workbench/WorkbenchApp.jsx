@@ -136,7 +136,7 @@ export default function WorkbenchApp() {
     if (!header) return;
     const workspace = document.documentElement;
     const measure = () => workspace.style.setProperty(
-      "--appnav-height", `${header.getBoundingClientRect().height}px`,
+      "--appnav-height", `${header.offsetHeight}px`,
     );
     const observer = new ResizeObserver(measure);
     observer.observe(header);

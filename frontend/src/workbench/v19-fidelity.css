@@ -25,15 +25,37 @@ body,
 /* Desktop browser zoom changes how much of the workbench is visible. The
    document provides horizontal scrolling while the canvas keeps its layout. */
 @media not (pointer: coarse) {
+  /* Reserve space for long pages before fitting, so a vertical scrollbar
+     appearing on navigation cannot make the fitted canvas overflow sideways. */
+  html[data-workbench-embed] {
+    background: var(--canvas);
+    scrollbar-gutter: stable;
+  }
   #root:has(> .v19-fidelity-shell) {
     inline-size: var(--workbench-canvas-width);
     margin-inline: auto;
+    zoom: var(--workbench-frame-scale, 1);
+  }
+  [data-workbench-embed] .v19-fidelity-shell.app-shell {
+    /* Measure the content itself, including the bottom of the page. */
+    min-height: 0;
+    --workbench-table-max-height: 630px;
+  }
+  [data-workbench-embed] .planning-versions-scroll {
+    --workbench-table-max-height: none;
+  }
+  [data-workbench-embed] .planning-versions-scroll .table-sort-button {
+    white-space: nowrap;
+  }
+  [data-workbench-embed] .planning-versions-scroll td:nth-child(-n + 3) {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 .v19-fidelity-shell.app-shell {
   background: #e9edf0;
   display: block;
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 .v19-fidelity-shell .workspace {
   display: block;
@@ -477,6 +499,6 @@ body,
   text-align: right;
 }
 
-.v19-fidelity-shell .v20-review-scroll { max-height:70dvh; overflow:auto; }
+.v19-fidelity-shell .v20-review-scroll { max-height:var(--workbench-table-max-height, 70dvh); overflow:auto; }
 .v19-fidelity-shell .v20-review-scroll thead { position:sticky; top:0; z-index:4; }
 .v19-fidelity-shell .v20-review-scroll th, .v19-fidelity-shell .v20-review-scroll td, .v19-fidelity-shell .v20-review-scroll td.num { text-align:center; font-variant-numeric:tabular-nums; border-right:1px solid #e8eef2; }

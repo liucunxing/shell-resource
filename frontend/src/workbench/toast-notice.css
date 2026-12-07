@@ -10,7 +10,7 @@
   width: var(--width);
 }
 [data-sonner-toaster].resource-toaster[data-y-position="top"] {
-  top: calc(var(--appnav-height, 68px) + 14px);
+  top: calc(var(--appnav-height, 68px) * var(--workbench-frame-scale, 1) + 14px);
 }
 [data-sonner-toaster].resource-toaster [data-sonner-toast][data-styled="true"] {
   width: 100%;

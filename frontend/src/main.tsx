@@ -8,6 +8,7 @@ import App from "./App";
 import { WorkbenchProvider } from "./workbench/WorkbenchContext.jsx";
 import { PortalEntry } from "./portal/PortalEntry";
 import { isPortalEntry } from "./portal/session";
+import { fitEmbeddedWorkbench } from "./workbench/fitEmbeddedWorkbench";
 import "./shadcn.css";
 
 class ErrorBoundary extends Component<
@@ -33,7 +34,9 @@ class ErrorBoundary extends Component<
     );
   }
 }
-createRoot(document.getElementById("root")!).render(
+const root = document.getElementById("root")!;
+fitEmbeddedWorkbench(root);
+createRoot(root).render(
   <TooltipProvider>
     <IconContext.Provider value={{ weight: "regular", size: 18 }}>
       <ErrorBoundary>

@@ -516,11 +516,12 @@ function EditorContent({
         navigation?.getBoundingClientRect().bottom ?? 0,
         steps?.getBoundingClientRect().bottom ?? 0,
       );
-      const tableTop =
-        viewport.getBoundingClientRect().top + viewport.clientTop;
-      const headerHeight = header.getBoundingClientRect().height;
+      const tableBounds = viewport.getBoundingClientRect();
+      const scale = tableBounds.width / viewport.offsetWidth || 1;
+      const headerTop = (pageTop - tableBounds.top) / scale - viewport.clientTop;
+      const headerHeight = header.offsetHeight;
       const bottomLimit = Math.max(0, viewport.clientHeight - headerHeight);
-      const top = Math.min(Math.max(0, pageTop - tableTop), bottomLimit);
+      const top = Math.min(Math.max(0, headerTop), bottomLimit);
       viewport.style.setProperty("--allocation-header-top", `${top}px`);
       viewport.style.scrollPaddingTop = `${top + headerHeight}px`;
     };
