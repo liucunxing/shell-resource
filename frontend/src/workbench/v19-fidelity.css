@@ -22,40 +22,31 @@ body,
 #root {
   container: workbench / inline-size;
 }
-/* Desktop browser zoom changes how much of the workbench is visible. The
-   document provides horizontal scrolling while the canvas keeps its layout. */
-@media not (pointer: coarse) {
-  /* Reserve space for long pages before fitting, so a vertical scrollbar
-     appearing on navigation cannot make the fitted canvas overflow sideways. */
-  html[data-workbench-embed] {
-    background: var(--canvas);
-    scrollbar-gutter: stable;
-  }
-  #root:has(> .v19-fidelity-shell) {
-    inline-size: var(--workbench-canvas-width);
-    margin-inline: auto;
-    zoom: var(--workbench-frame-scale, 1);
-  }
-  [data-workbench-embed] .v19-fidelity-shell.app-shell {
-    /* Measure the content itself, including the bottom of the page. */
-    min-height: 0;
-    --workbench-table-max-height: 630px;
-  }
-  [data-workbench-embed] .planning-versions-scroll {
-    --workbench-table-max-height: none;
-  }
-  [data-workbench-embed] .planning-versions-scroll .table-sort-button {
-    white-space: nowrap;
-  }
-  [data-workbench-embed] .planning-versions-scroll td:nth-child(-n + 3) {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
+/* The workbench owns one canvas whether it is standalone or framed. Reserve
+   scrollbar space so later overflow cannot narrow the opening measurement. */
+html:has(#root > .v19-fidelity-shell) {
+  background: var(--canvas);
+  scrollbar-gutter: stable;
+}
+#root:has(> .v19-fidelity-shell) {
+  inline-size: var(--workbench-layout-width, var(--workbench-canvas-width));
+  margin-inline: auto;
+  zoom: var(--workbench-frame-scale, 1);
+}
+.v19-fidelity-shell .page {
+  --workbench-table-max-height: none;
+}
+.v19-fidelity-shell .planning-versions-scroll .table-sort-button {
+  white-space: nowrap;
+}
+.v19-fidelity-shell :is(.planning-versions-scroll td:nth-child(-n + 3), .v20-review-scroll td:first-child) {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .v19-fidelity-shell.app-shell {
   background: #e9edf0;
   display: block;
-  min-height: 100dvh;
+  min-height: 0;
 }
 .v19-fidelity-shell .workspace {
   display: block;
@@ -195,7 +186,7 @@ body,
 .v19-fidelity-shell main.page {
   padding: 18px 28px 80px;
   margin: auto;
-  max-width: var(--workbench-canvas-width);
+  max-width: none;
   min-width: 0;
   width: 100%;
 }

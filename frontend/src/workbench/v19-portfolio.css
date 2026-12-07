@@ -1048,7 +1048,7 @@
 .v20-stack-donut > div { position:relative; pointer-events:none; width:76px; height:76px; border-radius:50%; background:white; display:flex; flex-direction:column; align-items:center; justify-content:center; }
 .v20-stack-donut strong { font-size:18px; } .v20-stack-donut small { font-size:11px; color:#708290; }
 .v20-stack-legend > div { display:flex; align-items:center; gap:5px; } .v20-stack-legend [data-slot=button] { padding:2px; height:auto; } .v20-stack-legend span { font-size:11px; }
-.v20-stack-scroll-all { max-height:65vh; overflow:auto; }
+.v20-stack-scroll-all { max-height:var(--workbench-table-max-height, 65vh); overflow:auto; }
 .v20-stack-scroll-all thead th { position:sticky; top:0; z-index:4; }
 .v19-fidelity-shell .v20-stack-table th, .v19-fidelity-shell .v20-stack-table td, .v19-fidelity-shell .v20-stack-table td.num { text-align:center; border-right:1px solid #e8eef2; }
 .v19-fidelity-shell .v20-stack-table th:last-child, .v19-fidelity-shell .v20-stack-table td:last-child { border-right:0; }
@@ -1062,7 +1062,7 @@
 
 .v19-fidelity-shell .v19-board-section .v20-over-badge { font-size:13px; font-weight:700; padding:6px 10px; }
 
-.v19-fidelity-shell .v19-dealer-details .v20-dealer-detail-scroll { max-height:clamp(340px, var(--workbench-table-max-height, 70dvh), 900px); overflow:auto; overscroll-behavior:contain; }
+.v19-fidelity-shell .v19-dealer-details .v20-dealer-detail-scroll { max-height:var(--workbench-table-max-height, clamp(340px, 70dvh, 900px)); overflow:auto; overscroll-behavior:contain; }
 .v19-list-pagination .v20-page-size { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
 .v19-list-pagination, .v19-list-pagination > div { flex-wrap:wrap; gap:8px; }
 
