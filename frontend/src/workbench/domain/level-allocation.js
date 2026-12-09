@@ -11,6 +11,11 @@ export function levelWeights(records, field, dimension, values) {
   return result;
 }
 
+// The source owns the values; the business scope permits only PA and MS.
+export function availableOilLevels(records) {
+  return [...new Set(records.map((row) => row.oil_level).filter((value) => value === "PA" || value === "MS"))].sort();
+}
+
 export function availableDpf1(records, year, dealerIds) {
   const volume = `volume_${year}`;
   const totals = new Map();
