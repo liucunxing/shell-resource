@@ -49,7 +49,7 @@ import { useWorkbench } from "../WorkbenchContext.jsx";
 import E from "../domain/engine.js";
 import { allocateByHistory } from "../domain/history-allocation";
 import { productHistory } from "../api.js";
-import { availableDpf1, levelWeights } from "../domain/level-allocation.js";
+import { availableDpf1, availableOilLevels, levelWeights } from "../domain/level-allocation.js";
 import { restoredTrial, trialDraftState } from "../domain/trial-draft.js";
 import {
   allocationHistoryField,
@@ -1795,6 +1795,7 @@ function EditorContent({
                     dimension={dimension}
                     values={dimensionValues}
                     options={availableDpf1(productRows || [], historyPeriod === "2025" ? "2025" : "2026", i.rows.map((row) => row.dealerId))}
+                    oilOptions={availableOilLevels(productRows || [])}
                     loading={dimension !== "total" && productRows === null && !productError}
                     error={productError}
                     onDimensionChange={(value) => {
