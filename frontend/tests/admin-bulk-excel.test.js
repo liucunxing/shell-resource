@@ -27,6 +27,32 @@ const initiative = {
   enabled: true,
 };
 describe("administrator batch templates", () => {
+  it.each([["BTL", "SP&A"], ["CAPEX", "Capex"]])("resolves %s on new rows and preserves original project keys", (legacy, canonical) => {
+    const cells = ["", initiative.name, "PCMO", "MKT", legacy.toLowerCase(), initiative.ownerId, "10", "启用", "调整"];
+    const parse = (cells, context = {}) => parseAdminRows("initiatives", [{ rowNumber: 2, cells }], context);
+    expect(parse(cells).items[0].resourceType).toBe(canonical);
+    cells[0] = initiative.id;
+    cells[4] = canonical;
+    const result = parse(cells, { initiatives: [{ ...initiative, resourceType: legacy }] });
+    expect(result.errors).toEqual([]);
+    expect(result.items[0].resourceType).toBe(legacy);
+  });
+  it("limits historical fee access to the source fields when resolving aliases and catalog labels", () => {
+    const organizationCatalog = {
+      departments: [{ key: "MKT", label: "市场部", enabled: true }],
+      resources: [
+        { key: "SP&A", label: "推广费用", enabled: true },
+        { key: "Capex", label: "资本费用", enabled: true },
+        { key: "NEW", label: "新增规划费用", enabled: true },
+      ],
+    };
+    const parse = history => parseAdminRows("users", [{ rowNumber: 2, cells: [
+      ...user.slice(0, 2), "admin", "", "", "启用", "PCMO", "市场部", history,
+    ] }], { organizationCatalog });
+    expect(parse("bTl,CAPEX").items[0].history_resources).toEqual(["SP&A", "Capex"]);
+    expect(parse("推广费用").items[0].history_resources).toEqual(["SP&A"]);
+    expect(parse("新增规划费用").errors[0].message).toContain("历史费用权限");
+  });
   it("requires causes and current-version IDs", () => {
     const row = {
       rowNumber: 2,
@@ -55,6 +81,25 @@ describe("administrator batch templates", () => {
       parseAdminRows("initiatives", [row], { initiatives: [] }).errors[0]
         .message,
     ).toContain("当前规划版本");
+  });
+  it("accepts catalog names and codes and keeps retired assignments on the original initiative", () => {
+    const organizationCatalog = {
+      departments: [{ key: "CHANNEL", label: "渠道部", enabled: true }],
+      resources: [{ key: "TRD", label: "渠道投入", enabled: false }],
+    };
+    const context = {
+      organizationCatalog,
+      initiatives: [{ ...initiative, department: "CHANNEL", resourceType: "TRD" }],
+    };
+    const cells = ["5", "项目", "PCMO", "渠道部", "渠道投入", initiative.ownerId, "0", "启用", "调整"];
+    const parse = (values) => parseAdminRows("initiatives", [{ rowNumber: 2, cells: values }], context);
+    expect(parse(cells).items[0]).toMatchObject({ department: "CHANNEL", resourceType: "TRD" });
+    expect(parse(["", ...cells.slice(1)]).errors).toHaveLength(1);
+    expect(parse(["5", "项目", "PCMO", "CHANNEL", "TRD", ...cells.slice(5)]).errors).toEqual([]);
+    const userCells = [...user];
+    userCells[7] = "渠道部";
+    expect(parseAdminRows("users", [{ rowNumber: 2, cells: userCells }], context).items[0])
+      .toMatchObject({ affiliation_department: "CHANNEL" });
   });
   it("rejects duplicates, missing affiliation and invalid Owner scopes", () => {
     const row = { rowNumber: 2, cells: user };

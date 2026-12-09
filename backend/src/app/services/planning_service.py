@@ -17,6 +17,7 @@ from app.models.do.budget import BudgetDO
 from app.models.do.planning import InitiativeWorkflowDO, PlanningVersionDO
 from app.models.do.workspace import WorkspacePublicationDO
 from app.repositories.workspace_repository import WorkspaceRepository
+from app.schemas.dto.organization_catalog import OrganizationCatalog
 from app.schemas.dto.planning import (
     DepartmentActionDTO,
     PlanningVersionClearDraftsDTO,
@@ -757,21 +758,23 @@ class PlanningService:
 
     async def edit_initiative(
         self, version_id: str, budget_id: int | None, payload: VersionInitiativeDTO,
-        *, commit: bool = True,
+        *, commit: bool = True, catalog: OrganizationCatalog | None = None,
     ) -> dict:
         self.admin()
-        version = await self.version(version_id, lock=True)
-        self.check_revision(version, payload.expected_revision)
         from app.services.admin_service import AdminService
 
-        owner = await AdminService(self.session, self.user)._owner(
-            payload.ownerId, payload.department
-        )
+        admin = AdminService(self.session, self.user)
+        if catalog is None:
+            catalog = await admin.locked_catalog()
+        version = await self.version(version_id, lock=True)
+        self.check_revision(version, payload.expected_revision)
+        owner = await admin._owner(payload.ownerId, payload.department)
         if payload.sector not in (owner.sector or []):
             raise HTTPException(422, "Owner 未获授权当前业务线")
         budget = await self.session.get(BudgetDO, budget_id) if budget_id else None
         if budget_id and (budget is None or budget.planning_version_id != version_id):
             raise HTTPException(404, "项目不存在于当前版本")
+        resource_type = admin.budget_resource_key(catalog, payload, budget)
         if budget and budget.sector != payload.sector and await self.repository.rows_for(budget.id):
             raise HTTPException(
                 422,
@@ -784,7 +787,7 @@ class PlanningService:
                 BudgetDO.sector == payload.sector,
                 BudgetDO.department == payload.department,
                 BudgetDO.initiative_name == payload.name,
-                BudgetDO.resource_type == payload.resourceType,
+                BudgetDO.resource_type == resource_type,
                 BudgetDO.id != (budget_id or 0),
             )
         )
@@ -802,7 +805,7 @@ class PlanningService:
                 input_source="VERSION_ADMIN",
             )
             self.session.add(budget)
-        budget.initiative_name, budget.resource_type = payload.name, payload.resourceType
+        budget.initiative_name, budget.resource_type = payload.name, resource_type
         budget.sector, budget.department, budget.owner_email = (
             payload.sector,
             payload.department,
@@ -863,7 +866,10 @@ class PlanningService:
         self.admin()
         if self.user.preview_actor_email:
             raise HTTPException(403, "模拟用户视角仅供查看")
+        from app.services.admin_service import AdminService
+
         try:
+            catalog = await AdminService(self.session, self.user).locked_catalog()
             version = await self.version(version_id, lock=True)
             self.check_revision(version, payload.expected_revision)
             original_version = version_view(version)
@@ -875,7 +881,7 @@ class PlanningService:
                 })
                 try:
                     results.append(await self.edit_initiative(
-                        version_id, item.id, command, commit=False,
+                        version_id, item.id, command, commit=False, catalog=catalog,
                     ))
                 except HTTPException as exc:
                     raise HTTPException(exc.status_code, f"第 {index} 行：{exc.detail}") from exc

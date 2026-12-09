@@ -8,6 +8,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { useOrganizationLabels } from "./OrganizationLabels";
 import engine from "./domain/engine.js";
 import "./user-profile.css";
 
@@ -32,9 +33,9 @@ const roleNames: Record<string, string> = {
   admin: "系统管理员",
 };
 
-export function profileFields(identity: ProfileIdentity) {
-  const departments: string[] = engine.departments(identity.department);
-  const homeDepartment = identity.affiliation_department?.trim();
+export function profileFields(identity: ProfileIdentity, departmentName = (key: string) => key) {
+  const departments: string[] = engine.departments(identity.department).map(departmentName);
+  const homeDepartment = identity.affiliation_department && departmentName(identity.affiliation_department.trim());
   const homeSector = identity.affiliation_sector?.trim();
   const departmentLabel = homeDepartment
     ? [homeSector, homeDepartment].filter(Boolean).join(" / ")
@@ -70,10 +71,11 @@ export function UserProfileDetails({
 }: {
   identity: ProfileIdentity;
 }) {
+  const { departmentName } = useOrganizationLabels();
   return (
     <>
       <dl className="user-profile-details">
-        {profileFields(identity).map(([label, value]) => (
+        {profileFields(identity, departmentName).map(([label, value]) => (
           <div key={label} className={label === "所属部门" && value === "-" ? "user-profile-empty-department" : undefined}>
             <dt>{label}</dt>
             <dd>{value}</dd>

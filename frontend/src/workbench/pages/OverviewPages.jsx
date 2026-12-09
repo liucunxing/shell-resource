@@ -1,3 +1,4 @@
+import { useOrganizationLabels } from "../OrganizationLabels";
 import { wholeMetric } from "../domain/metric-precision";
 import { scopeHasRsm } from "../domain/organization-display";
 import { useLegendColors, DepartmentLabel } from "../LegendColors";
@@ -77,6 +78,7 @@ function Status({ status }) {
 
 export function HomePage() {
   const { initiativeColor } = useLegendColors();
+  const { departmentName, resourceName } = useOrganizationLabels();
   const { view, navigate, identity } = useWorkbench();
   const items = view.initiatives || [],
     total = E.totals(items);
@@ -87,7 +89,7 @@ export function HomePage() {
     <div className="v19-home">
       <PageHead eyebrow="MY INITIATIVES" title="预算分到哪里，还有多少没分？" />
       <VersionBar
-        scope={`${[...new Set(items.map((i) => i.sector))].join(" / ") || identity.sector || "—"} · ${[...new Set(items.map((i) => i.department))].join(" / ") || "—"}`}
+        scope={`${[...new Set(items.map((i) => i.sector))].join(" / ") || identity.sector || "—"} · ${[...new Set(items.map((i) => departmentName(i.department)))].join(" / ") || "—"}`}
       >
         <Button onClick={() => navigate("portfolio")}>
           查看我的投入组合 →
@@ -161,7 +163,7 @@ export function HomePage() {
                   </Badge>
                 </div>
                 <p>
-                  {item.sector} / <DepartmentLabel name={item.department} /> · {item.resourceType}
+                  {item.sector} / <DepartmentLabel name={item.department} /> · {resourceName(item.resourceType)}
                 </p>
                 <div className="v19-initiative-amount">
                   {num(item.budget)} <small>元</small>
@@ -330,6 +332,7 @@ function latestPublished(state) {
     .filter(Boolean);
 }
 function PortfolioDashboard({ mode }) {
+  const { departmentName } = useOrganizationLabels();
   const { view, state, data, identity } = useWorkbench();
   const executive = mode === "exec";
   const source = useMemo(() => {
@@ -346,8 +349,8 @@ function PortfolioDashboard({ mode }) {
   const [selections, setSelections] = useState({});
   const [departmentInitiative, setDepartmentInitiative] = useState("");
   const selection = useMemo(
-    () => executive ? resolveManagementFilters(source, selections) : null,
-    [executive, source, selections],
+    () => executive ? resolveManagementFilters(source, selections, state.organizationCatalog) : null,
+    [executive, source, selections, state.organizationCatalog],
   );
   const filters = selection?.filters;
   useEffect(() => {
@@ -417,7 +420,7 @@ function PortfolioDashboard({ mode }) {
           scope={
             executive
               ? undefined
-              : `${[...new Set(source.map((i) => i.sector))].join(" / ")} · ${[...new Set(source.map((i) => i.department))].join(" / ")}`
+              : `${[...new Set(source.map((i) => i.sector))].join(" / ")} · ${[...new Set(source.map((i) => departmentName(i.department)))].join(" / ")}`
           }
         >
           {selection && (

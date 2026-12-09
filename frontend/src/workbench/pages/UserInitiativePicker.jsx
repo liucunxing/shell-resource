@@ -1,3 +1,4 @@
+import { useOrganizationLabels } from "../OrganizationLabels";
 import { wholeMetric } from "../domain/metric-precision";
 import { useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
@@ -29,6 +30,7 @@ export function UserInitiativePicker({
   transfers,
   onChange,
 }) {
+  const { departmentName } = useOrganizationLabels();
   const [search, setSearch] = useState("");
   const details = useRef(null);
   const options = items.filter(
@@ -55,7 +57,7 @@ export function UserInitiativePicker({
     [
       item.name,
       item.sector,
-      item.department,
+      item.department, departmentName(item.department),
       item.ownerId,
       ownerNames.get(item.ownerId?.toLowerCase()),
     ]
@@ -117,7 +119,7 @@ export function UserInitiativePicker({
                 <span>
                   {item.name}
                   <small>
-                    {item.sector} / {item.department} ·{" "}
+                    {item.sector} / {departmentName(item.department)} ·{" "}
                     {ownerNames.get(item.ownerId?.toLowerCase()) ||
                       item.ownerId ||
                       "待分配"}

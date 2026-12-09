@@ -22,6 +22,7 @@ import { Badge } from "../../components/ui/badge";
 import { useEffect, useState } from "react";
 import { useWorkbench } from "../WorkbenchContext.jsx";
 import A from "../domain/explore.js";
+import { SECTORS } from "../domain/sectors.js";
 import { PageHead } from "./OverviewPages.jsx";
 import { validatePortalSession } from "../../portal/session";
 import { assertPreviewResponseCurrent, getPreviewEpoch } from "../userPreview";
@@ -155,7 +156,7 @@ export function RawPage() {
                   }}
                 >
                   <NativeSelectOption value="">全部业务线</NativeSelectOption>
-                  {["PCMO", "CRTO", "B2B", "OEM"].map((sector) => (
+                  {SECTORS.map((sector) => (
                     <NativeSelectOption key={sector} value={sector}>
                       {sector}
                     </NativeSelectOption>
@@ -419,7 +420,7 @@ export function AboutPage() {
                 ],
                 [
                   "模拟配置",
-                  "MKT / ICE / CAPEX，Owner 编号、意见与批次发布。",
+                  "部门归属、Owner 编号、意见与批次发布。",
                 ],
                 [
                   "未连接服务",

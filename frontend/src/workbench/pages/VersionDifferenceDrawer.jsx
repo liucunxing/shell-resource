@@ -1,3 +1,4 @@
+import { useOrganizationLabels } from "../OrganizationLabels";
 import { wholeMetric } from "../domain/metric-precision";
 import { hasRsm, scopeHasRsm } from "../domain/organization-display";
 import { DealerDetailButton } from "../DealerDetailAccess";
@@ -131,6 +132,7 @@ export function VersionDifferenceDrawer({
   ytdCutoffMonth = null,
   onClose,
 }) {
+  const { departmentName, resourceName } = useOrganizationLabels();
   const [dealerDetail, setDealerDetail] = useState(null);
   const [trail, setTrail] = useState([detail]),
     [query, setQuery] = useState("");
@@ -156,7 +158,7 @@ export function VersionDifferenceDrawer({
     side.items
       .map(
         (item) =>
-          `${item.sector || "—"} / ${item.department || "—"} · ${item.resourceType || "—"} · ${item.ownerName || item.ownerId || "—"}`,
+          `${item.sector || "—"} / ${departmentName(item.department) || "—"} · ${resourceName(item.resourceType) || "—"} · ${item.ownerName || item.ownerId || "—"}`,
       )
       .filter((value, index, array) => array.indexOf(value) === index)
       .join("；") || (hasFilters ? "当前筛选范围内无此项" : "该版本不存在");

@@ -234,7 +234,7 @@ async def test_empty_version_starts_without_initiatives_and_accepts_new_configur
         assert list(await session.scalars(budgets)) == []
         await admin.edit_initiative("202702", None, VersionInitiativeDTO(
             name="全新项目", resourceType="MRD", sector="PCMO", department="MKT",
-            ownerId="a@example.com", budget=450, expected_revision=0, reason="配置",
+            ownerId="a@example.com", budget=450, expected_revision=0,
         ))
         budget = (await session.scalars(budgets)).one()
         assert budget.plan_budget_amount == 450 and budget.allocate_budget_amount == 0
@@ -390,7 +390,8 @@ async def test_withdraw_reason_and_stale_decisions():
 
 
 @pytest.mark.asyncio
-async def test_admin_configuration_preserves_open_version_and_requires_project_resubmission():
+@pytest.mark.parametrize("reason", ["", "   ", "预算增加"])
+async def test_admin_configuration_preserves_open_version_and_requires_project_resubmission(reason):
     from app.schemas.dto.planning import VersionInitiativeDTO
 
     session, admin, budgets = await prepare()
@@ -410,7 +411,7 @@ async def test_admin_configuration_preserves_open_version_and_requires_project_r
                 budget=120,
                 ownerId="a@example.com",
                 expected_revision=version.revision,
-                reason="预算增加",
+                reason=reason,
             ),
         )
         assert result["version"]["published"] is True
@@ -420,6 +421,10 @@ async def test_admin_configuration_preserves_open_version_and_requires_project_r
         ].distributor_budget_amount == 100
         statuses = [await admin.workflow(b) for b in budgets]
         assert statuses[0]["requiresResubmission"]
+        assert statuses[0]["returnReason"] == reason.strip()
+        logs = await admin.repository.logs_for([budgets[0].id])
+        edit_log = next(log for log in logs if log.operation_type == "VERSION_INITIATIVE_EDIT")
+        assert edit_log.operation_note == reason.strip()
         assert not any(s["confirmed"] for s in statuses)
         assert statuses[1]["submitted"]
         owner_draft = await service(session, user()).get_draft(budgets[0].id)

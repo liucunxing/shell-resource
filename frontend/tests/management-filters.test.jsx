@@ -83,3 +83,13 @@ it("keeps same-name Initiatives distinct and retains valid selections when a ver
   expect(current.filters).toEqual({ sector: [], department: ["ICE"], resourceType: [], initiative: ["b"] });
   expect(current.scopedItems.map(({ id }) => id)).toEqual(["20"]);
 });
+
+it("shows the configured names and actual resources of a newly configured department", () => {
+  const catalog = {
+    departments: [{ key: "CHANNEL", label: "渠道部", enabled: true }],
+    resources: [{ key: "MRD", label: "市场费用", enabled: true }],
+  };
+  const scoped = resolveManagementFilters([{ ...items[0], department: "CHANNEL" }], { department: ["CHANNEL"] }, catalog);
+  expect(options(scoped, "department")).toContainEqual({ value: "CHANNEL", label: "渠道部" });
+  expect(options(scoped, "resourceType")).toContainEqual({ value: "MRD", label: "市场费用" });
+});

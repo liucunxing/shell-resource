@@ -1,3 +1,4 @@
+import { catalogLabel } from "../domain/organization-catalog";
 import { wholeMetric } from "../domain/metric-precision";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ export function AdminImportPanel({ kind }) {
     kind,
     version?.id,
     version?.revision,
+    state.organizationCatalog,
   ]);
   const latest = useRef(signature);
   latest.current = signature;
@@ -60,7 +62,10 @@ export function AdminImportPanel({ kind }) {
     apiMode &&
     (kind === "users" || Boolean(version));
   const title = kind === "users" ? "用户信息" : "Initiative归属";
+  const dep = key => catalogLabel(state.organizationCatalog, "departments", key);
+  const res = key => catalogLabel(state.organizationCatalog, "resources", key);
   const context = {
+    organizationCatalog: state.organizationCatalog,
     versionId: version?.id,
     initiatives: state.initiatives || [],
   };
@@ -272,13 +277,13 @@ export function AdminImportPanel({ kind }) {
                         item.email,
                         item.display_name,
                         item.role,
-                        `${item.sector.join("、")} / ${item.department.join("、")}`,
-                        item.affiliation_department ? `${item.affiliation_sector} / ${item.affiliation_department}` : "—",
+                        `${item.sector.join("、")} / ${item.department.map(dep).join("、")}`,
+                        item.affiliation_department ? `${item.affiliation_sector} / ${dep(item.affiliation_department)}` : "—",
                         item.enabled ? "启用" : "停用",
                       ]
                     : [
                         item.name,
-                        `${item.sector} / ${item.department} / ${item.resourceType}`,
+                        `${item.sector} / ${dep(item.department)} / ${res(item.resourceType)}`,
                         item.ownerId,
                         item.budget.toLocaleString("zh-CN", { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
                         item.reason,

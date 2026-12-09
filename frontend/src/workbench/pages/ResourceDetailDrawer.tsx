@@ -1,3 +1,5 @@
+import { useOrganizationLabels } from "../OrganizationLabels";
+import { EXPENSE_COLUMN_ORDER } from "../domain/allocation-detail";
 import { wholeMetric } from "../domain/metric-precision";
 import { hasRsm, scopeHasRsm } from "../domain/organization-display";
 import { DealerDetailButton, useDealerDetailAccess } from "../DealerDetailAccess";
@@ -135,7 +137,6 @@ type Props = {
   budgetReasons?: { id: string; label: string }[];
   onClose: () => void;
 };
-const expenses = ["ICE Rebate", "MRD", "SP&A", "Capex"];
 const n = (value: unknown, scale = 1) =>
   finiteHistoryValue(value) == null
     ? "—"
@@ -303,6 +304,7 @@ function ResourceDetailContent({
   budgetReasons = [],
   onClose,
 }: Props) {
+  const { departmentName, resourceName } = useOrganizationLabels();
   const planningUnit = "元";
   const planningAmount = wholeMetric;
   const {
@@ -361,7 +363,7 @@ function ResourceDetailContent({
         : current.type === "rationale"
           ? `${initiative?.name || "Initiative"} · 拆分依据`
           : current.type === "resource"
-            ? `${current.resourceType} · 资源构成`
+            ? `${resourceName(current.resourceType)} · 资源构成`
             : `${(current.groupBy || "sd").toUpperCase()} · ${current.groupKey}`) ||
     "详情不可用";
   const canOpenDealer = useDealerDetailAccess();
@@ -402,17 +404,24 @@ function ResourceDetailContent({
     sources: { id: string; key?: string; name: string; amount: number }[],
   ) =>
     cohortContributionParts(sources, scope.items, cohortDimension).map(
-      (part) => ({ ...part, color: dimensionColor(part) }),
+      (part) => ({
+        ...part,
+        color: dimensionColor(part),
+        name: cohortDimension === "department"
+          ? departmentName(part.id)
+          : cohortDimension === "resourceType" ? resourceName(part.id) : part.name,
+      }),
     );
   const cohortLegend = dimensionParts(
     rows.flatMap((row) => row.initiativeSources),
   ).filter((part) => part.amount > 0);
-  const allowedExpenses = expenses.filter((type) =>
+  const allowedExpenses = EXPENSE_COLUMN_ORDER.filter((type) =>
     rows.some((row) =>
       Object.hasOwn(row.history[`resources${suffix}`] || {}, type),
     ),
   );
-  const breakdown = expenses.map((type) => ({
+  const planningTypes = scope.items.flatMap((item) => item.resourceType ? [item.resourceType] : []);
+  const breakdown = [...new Set([...EXPENSE_COLUMN_ORDER, ...planningTypes])].map((type) => ({
     type,
     amount: sum(
       scope.items
@@ -456,9 +465,9 @@ function ResourceDetailContent({
     (type) => (readExpense(type) || 0) < 0,
   );
   const historyMixAvailable =
-    allowedExpenses.length === expenses.length &&
+    allowedExpenses.length === EXPENSE_COLUMN_ORDER.length &&
     !negativeExpenses &&
-    expenses.every((type) => readExpense(type) != null);
+    EXPENSE_COLUMN_ORDER.every((type) => readExpense(type) != null);
   const maxDealerAmount = Math.max(0, ...rows.map((row) => row.amount));
   const organizations = groupSummary(organizationBy === "rsm" ? rows.filter((row) => hasRsm(row.sector)) : rows, organizationBy === "rsm" ? dealers.filter((dealer) => hasRsm(dealer.sector)) : dealers, organizationBy, period);
   const totalVol = completeSum(
@@ -572,7 +581,7 @@ function ResourceDetailContent({
           ["历史投资总额（K$）", n(historical.investment, 1000)],
           ["Yield（C3 ÷ 历史投资）", n(historical.yield)],
           ...allowedExpenses.map((type) => [
-            `${type}（K$）`,
+            `${resourceName(type)}（K$）`,
             n(readExpense(type), 1000),
           ]),
         ].map(([label, value]) => (
@@ -628,7 +637,7 @@ function ResourceDetailContent({
                     open({ type: "resource", resourceType: item.resourceType })
                   }
                 >
-                  {item.resourceType}
+                  {resourceName(item.resourceType)}
                 </Button>{" "}
                 / {item.ownerName || item.ownerId || "—"}
               </TableCell>
@@ -1074,7 +1083,7 @@ function ResourceDetailContent({
             {current.type === "dealer" && single
               ? `${single.code} · ${single.sector} · ${single.sd}${hasRsm(single.sector) ? ` / ${single.rsm}` : ""}`
               : current.type === "initiative"
-                ? `${initiative?.sector || "—"} / ${initiative?.department || "—"} · ${initiative?.resourceType || "—"} · ${initiative?.ownerName || initiative?.ownerId || "—"}`
+                ? `${initiative?.sector || "—"} / ${departmentName(initiative?.department || "—")} · ${resourceName(initiative?.resourceType || "—")} · ${initiative?.ownerName || initiative?.ownerId || "—"}`
                 : "当前业务范围 · 只读详情"}
           </SheetDescription>
         </header>
@@ -1118,7 +1127,7 @@ function ResourceDetailContent({
                       />
                       {historyMixAvailable && (
                         <ResourceMixDonut
-                          parts={expenses.map((type) => ({
+                          parts={EXPENSE_COLUMN_ORDER.map((type) => ({
                             type,
                             amount: readExpense(type)!,
                           }))}
@@ -1165,7 +1174,7 @@ function ResourceDetailContent({
                                       background: resourceColor(row.type),
                                     }}
                                   />
-                                  {row.type}
+                                  {resourceName(row.type)}
                                 </Button>
                               </TableCell>
                               <TableCell className="num" sortValue={row.amount}>

@@ -1,9 +1,16 @@
 """Planning version commands use explicit optimistic revisions."""
 
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.schemas.dto.workbench import AdminBudgetCreateItemDTO
 
@@ -73,7 +80,9 @@ class DepartmentActionDTO(BaseModel):
 class VersionInitiativeDTO(AdminBudgetCreateItemDTO):
     model_config = ConfigDict(extra="forbid")
     expected_revision: int = Field(ge=0)
-    reason: str = Field(min_length=1, max_length=160)
+    reason: Annotated[str, StringConstraints(strip_whitespace=True)] = Field(
+        default="", max_length=160,
+    )
     enabled: bool = True
 
     @field_validator("budget")
@@ -87,6 +96,7 @@ class VersionInitiativeDTO(AdminBudgetCreateItemDTO):
 class VersionInitiativeImportItemDTO(VersionInitiativeDTO):
     id: int | None = Field(default=None, gt=0)
     expected_revision: int = Field(default=0, ge=0)
+    reason: str = Field(min_length=1, max_length=160)
 
 
 class VersionInitiativesImportDTO(BaseModel):

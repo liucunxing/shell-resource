@@ -2,12 +2,14 @@ import hashlib
 import json
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.departments import departments
 from app.core.history_policy import configured_investment_exchange_rate, configured_ytd_cutoff
+from app.core.resource_access import SECTORS, canonical_resource_key
 from app.dependencies.workbench_user import WorkbenchUser
 from app.models.do.base import BaseDO
 from app.models.do.budget import BudgetDO
@@ -16,7 +18,9 @@ from app.models.do.workspace import (
     WorkspaceConfigDO,
 )
 from app.repositories.admin_repository import AdminRepository
+from app.schemas.dto.organization_catalog import OrganizationCatalog
 from app.schemas.dto.workbench import (
+    AdminBudgetCreateItemDTO,
     AdminBudgetDeleteDTO,
     AdminBudgetEditDTO,
     AdminBudgetsCreateDTO,
@@ -156,7 +160,8 @@ class AdminService(WorkspaceService):
     async def import_users(self, payload: AdminUsersImportDTO) -> dict:
         self._admin()
         try:
-            await self._locked_config()
+            config = await self._locked_config()
+            catalog = None
             users = list((await self.session.scalars(
                 select(UserPermissionDO).order_by(UserPermissionDO.id).with_for_update()
                 .execution_options(populate_existing=True)
@@ -176,6 +181,11 @@ class AdminService(WorkspaceService):
             audit_changes = []
             for index, item in enumerate(payload.items, 2):
                 user = by_email.get(item.email)
+                if (user is None or set(item.department) - set(departments(user.department))
+                        or item.affiliation_department != user.affiliation_department):
+                    if catalog is None:
+                        catalog = await self.repository.organization_catalog(config)
+                    self._validate_user_catalog(catalog, item, user)
                 before = self._user_record(user) if user else None
                 assigned = assigned_by_email.get(item.email, set())
                 if user and assigned:
@@ -224,7 +234,8 @@ class AdminService(WorkspaceService):
     async def create_user(self, payload: AdminUserDTO) -> dict:
         self._admin()
         try:
-            await self._locked_config()
+            catalog = await self.locked_catalog()
+            self._validate_user_catalog(catalog, payload, None)
             if await self.admin_repository.user_by_email(payload.email):
                 raise HTTPException(status_code=409, detail="邮箱已存在")
             await self._validate_department_sector_coverage(payload)
@@ -251,7 +262,7 @@ class AdminService(WorkspaceService):
     async def update_user(self, user_id: int, payload: AdminUserUpdateDTO) -> dict:
         self._admin()
         try:
-            await self._locked_config()
+            catalog = await self.locked_catalog()
             assignments = payload.assignments
             planning = PlanningService(self.session, self.user)
             version = None
@@ -261,6 +272,7 @@ class AdminService(WorkspaceService):
             user = await self.admin_repository.locked_user(user_id)
             if user is None:
                 raise HTTPException(status_code=404, detail="人员不存在")
+            self._validate_user_catalog(catalog, payload, user)
             assigned_by_email = await self.admin_repository.assigned_budget_scopes_by_email([
                 user.email,
             ])
@@ -415,6 +427,38 @@ class AdminService(WorkspaceService):
             raise
         return {"deleted_id": user_id}
 
+    async def locked_catalog(self) -> OrganizationCatalog:
+        return await self.repository.organization_catalog(await self._locked_config())
+
+    @staticmethod
+    def budget_resource_key(
+        catalog: OrganizationCatalog, item: AdminBudgetCreateItemDTO, previous: BudgetDO | None,
+    ) -> str:
+        if item.sector not in SECTORS:
+            raise HTTPException(422, "业务线必须为 PCMO、CRTO、B2B 或 OEM")
+        if not catalog.allows("departments", item.department, previous.department
+                              if previous else None):
+            raise HTTPException(422, "部门不存在或已移除")
+        if previous and canonical_resource_key(previous.resource_type) == item.resourceType:
+            # Retain the original storage key when only other budget fields changed.
+            return previous.resource_type
+        if not catalog.allows("resources", item.resourceType):
+            raise HTTPException(422, "资源大类不存在或已移除")
+        return item.resourceType
+
+    @staticmethod
+    def _validate_user_catalog(
+        catalog: OrganizationCatalog, payload: AdminUserDTO, previous: UserPermissionDO | None,
+    ) -> None:
+        prior = set(departments(previous.department)) if previous else set()
+        if any(not catalog.allows("departments", dep) for dep in set(payload.department) - prior):
+            raise HTTPException(422, "授权部门不存在或已移除")
+        if payload.affiliation_department and not catalog.allows(
+            "departments", payload.affiliation_department,
+            previous.affiliation_department if previous else None,
+        ):
+            raise HTTPException(422, "所属部门不存在或已移除")
+
     async def _owner(self, email: str, department: str) -> UserPermissionDO:
         owners = await self.admin_repository.owners(email.strip().lower(), department)
         if len(owners) != 1:
@@ -487,21 +531,18 @@ class AdminService(WorkspaceService):
 
     async def edit_budget(self, budget_id: int, payload: AdminBudgetEditDTO) -> dict:
         self._admin()
-        if payload.sector not in {"PCMO", "CRTO", "B2B", "OEM"}:
-            raise HTTPException(status_code=422, detail="业务线必须为 PCMO、CRTO、B2B 或 OEM")
         try:
-            await self._locked_config()
+            catalog = await self.locked_catalog()
             budget = await self.admin_repository.locked_budget(budget_id)
             if budget is None:
                 raise HTTPException(status_code=404, detail="预算不存在或已删除")
             self._require_legacy_budget(budget)
             if budget.revision != payload.expected_revision:
                 raise HTTPException(status_code=409, detail="项目已被修改，请刷新后重试")
-            if payload.resourceType not in {"MRD", "SP&A", "ICE Rebate", "Capex"}:
-                raise HTTPException(status_code=422, detail="资源类型无效")
+            resource_type = self.budget_resource_key(catalog, payload, budget)
             if await self.admin_repository.business_key_exists(
                 budget.planning_year, payload.sector, payload.department,
-                payload.resourceType, payload.name, exclude_id=budget.id,
+                resource_type, payload.name, exclude_id=budget.id,
             ):
                 raise HTTPException(
                     status_code=409, detail="同年度、部门、Sector 和资源类型下 Initiative 已存在"
@@ -511,7 +552,7 @@ class AdminService(WorkspaceService):
             budget.initiative_name = payload.name
             budget.sector = payload.sector
             budget.department = payload.department
-            budget.resource_type = payload.resourceType
+            budget.resource_type = resource_type
             budget.owner_email = owner.email
             budget.plan_budget_amount = payload.budget
             budget.revision += 1
@@ -564,20 +605,17 @@ class AdminService(WorkspaceService):
         self._admin()
         try:
             # A single configuration row serializes this small admin batch.
-            await self._locked_config()
+            catalog = await self.locked_catalog()
             entities = []
             keys = set()
             for item in payload.items:
-                if item.sector not in {"PCMO", "CRTO", "B2B", "OEM"}:
-                    raise HTTPException(
-                        status_code=422, detail="业务线必须为 PCMO、CRTO、B2B 或 OEM",
-                    )
-                key = (item.sector, item.department, item.resourceType, item.name)
+                resource_type = self.budget_resource_key(catalog, item, None)
+                key = (item.sector, item.department, resource_type, item.name)
                 if key in keys or await self.admin_repository.business_key_exists(
                     payload.planning_year,
                     item.sector,
                     item.department,
-                    item.resourceType,
+                    resource_type,
                     item.name,
                 ):
                     raise HTTPException(
@@ -585,15 +623,13 @@ class AdminService(WorkspaceService):
                         detail="同年度、部门、Sector 和资源类型下 Initiative 已存在",
                     )
                 keys.add(key)
-                if item.resourceType not in {"MRD", "SP&A", "ICE Rebate", "Capex"}:
-                    raise HTTPException(status_code=422, detail="资源类型无效")
                 owner = await self._owner(item.ownerId, item.department)
                 entities.append(
                     BudgetDO(
                         planning_year=payload.planning_year,
                         sector=item.sector,
                         department=item.department,
-                        resource_type=item.resourceType,
+                        resource_type=resource_type,
                         initiative_name=item.name,
                         plan_budget_amount=item.budget,
                         allocate_budget_amount=0,
@@ -624,7 +660,7 @@ class AdminService(WorkspaceService):
         self._admin()
         try:
             # Serialize mixed imports so business-key checks and inserts remain atomic.
-            await self._locked_config()
+            catalog = await self.locked_catalog()
             updates = []
             for item in sorted(payload.updates, key=lambda value: value.id):
                 budget = await self.admin_repository.locked_budget(item.id)
@@ -640,17 +676,17 @@ class AdminService(WorkspaceService):
 
             entities = []
             keys = set()
-            allowed_resources = {"MRD", "SP&A", "ICE Rebate", "Capex"}
             for create_item in payload.creates:
+                resource_type = self.budget_resource_key(catalog, create_item, None)
                 key = (
                     create_item.sector, create_item.department,
-                    create_item.resourceType, create_item.name,
+                    resource_type, create_item.name,
                 )
                 if key in keys or await self.admin_repository.business_key_exists(
                     payload.planning_year,
                     create_item.sector,
                     create_item.department,
-                    create_item.resourceType,
+                    resource_type,
                     create_item.name,
                 ):
                     raise HTTPException(
@@ -658,15 +694,13 @@ class AdminService(WorkspaceService):
                         detail="同年度、部门、Sector 和资源类型下 Initiative 已存在",
                     )
                 keys.add(key)
-                if create_item.resourceType not in allowed_resources:
-                    raise HTTPException(status_code=422, detail="资源类型无效")
                 owner = await self._owner(create_item.ownerId, create_item.department)
                 entities.append(
                     BudgetDO(
                         planning_year=payload.planning_year,
                         sector=create_item.sector,
                         department=create_item.department,
-                        resource_type=create_item.resourceType,
+                        resource_type=resource_type,
                         initiative_name=create_item.name,
                         plan_budget_amount=create_item.budget,
                         allocate_budget_amount=0,
@@ -717,6 +751,14 @@ class AdminService(WorkspaceService):
             config = await self._locked_config()
             if config.revision != payload.expected_revision:
                 raise HTTPException(status_code=409, detail="配置已被修改，请刷新后重试")
+            previous_catalog = await self.repository.organization_catalog(config)
+            catalog = previous_catalog
+            if payload.organizationCatalog is not None:
+                try:
+                    catalog = payload.organizationCatalog.keep_removed_keys(previous_catalog)
+                except ValidationError as exc:
+                    raise HTTPException(422, "编码或名称与已移除的目录项重复") from exc
+                config.reference = {**config.reference, "organizationCatalog": catalog.model_dump()}
             previous_resource_mapping = config.department_resources
             previous_ytd_month = configured_ytd_cutoff(config.reference)
             previous_rate = configured_investment_exchange_rate(config.reference)
@@ -742,6 +784,11 @@ class AdminService(WorkspaceService):
                     "version": config.guide.get("version", 0) + 1,
                 }
             if payload.departmentResources is not None:
+                for key in payload.departmentResources:
+                    department = key.split("|")[-1]
+                    if (key not in previous_resource_mapping
+                            and not catalog.allows("departments", department)):
+                        raise HTTPException(422, "历史费用配置的部门不存在或已移除")
                 config.department_resources = payload.departmentResources
             if payload.roleResources is not None:
                 config.role_resources = payload.roleResources
@@ -763,6 +810,7 @@ class AdminService(WorkspaceService):
                 config.reference = {**config.reference, "displaySettings": display_settings}
             config.revision += 1
             result = {
+                "organizationCatalog": catalog.model_dump(),
                 "revision": config.revision,
                 "budgetReasons": config.budget_reasons,
                 "budgetReasonVersion": config.budget_reason_version,
@@ -780,6 +828,10 @@ class AdminService(WorkspaceService):
             before: dict = {}
             after: dict = {"revision": config.revision}
             notes = []
+            if payload.organizationCatalog is not None:
+                before["organizationCatalog"] = previous_catalog.model_dump()
+                after["organizationCatalog"] = catalog.model_dump()
+                notes.append("更新部门和资源大类")
             if payload.legendColors is not None:
                 before["legendColors"] = previous_colors
                 after["legendColors"] = payload.legendColors

@@ -1,3 +1,4 @@
+import { useOrganizationLabels } from "../OrganizationLabels";
 import {
   useLegendColors,
   DEFAULT_RESOURCE_COLORS,
@@ -31,6 +32,7 @@ export function ResourceMixDonut({
   unit: string;
 }) {
   const { resourceColor } = useLegendColors();
+  const { resourceName } = useOrganizationLabels();
   const values = parts.filter((part) => part.amount > 0);
   const total = values.reduce((sum, part) => sum + part.amount, 0);
   let offset = 0;
@@ -60,8 +62,8 @@ export function ResourceMixDonut({
             <DonutSegment
               key={part.type}
               center={66} radius={51} strokeWidth={20}
-              part={{ label: part.type, value: part.amount, color: resourceColor(part.type) }}
-              percent={length} start={start} text={`${part.type}：${length.toLocaleString("zh-CN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`}
+              part={{ label: resourceName(part.type), value: part.amount, color: resourceColor(part.type) }}
+              percent={length} start={start} text={`${resourceName(part.type)}：${length.toLocaleString("zh-CN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`}
             />
           );
         })}

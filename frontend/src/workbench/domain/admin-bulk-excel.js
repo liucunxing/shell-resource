@@ -1,3 +1,7 @@
+import { catalogKeyIndex, catalogOptions, organizationCatalog, resolveCatalogKey } from "./organization-catalog.js";
+import { HISTORY_RESOURCES } from "./dealer-history";
+import { SECTORS } from "./sectors.js";
+
 const excelLibrary = async () => (await import("exceljs")).default;
 const definitions = {
   users: {
@@ -29,9 +33,6 @@ const definitions = {
     ],
   },
 };
-const departments = ["MKT", "ICE", "CAPEX"];
-const sectors = ["PCMO", "CRTO", "B2B", "OEM"];
-const resources = ["MRD", "SP&A", "ICE Rebate", "Capex"];
 const roles = ["owner", "lead", "management", "admin"];
 const list = (value) =>
   value
@@ -62,6 +63,9 @@ export function parseAdminRows(kind, rows, context = {}) {
     items = [],
     rowNumbers = [],
     seen = new Set();
+  const catalog = organizationCatalog(context.organizationCatalog);
+  const departments = catalogKeyIndex(catalog, "departments");
+  const resources = catalogKeyIndex(catalog, "resources");
   for (const { rowNumber, cells } of rows) {
     if (cells.every((value) => !value)) continue;
     const fail = (message) => errors.push({ row: rowNumber, message });
@@ -82,17 +86,17 @@ export function parseAdminRows(kind, rows, context = {}) {
         email: account.toLowerCase(),
         display_name: name,
         role,
-        department: list(deps),
+        department: list(deps).map(value => resolveCatalogKey(departments, value)),
         sector: list(scopes),
         enabled: enabled(active),
         affiliation_sector: homeSector || null,
-        affiliation_department: homeDepartment || null,
+        affiliation_department: resolveCatalogKey(departments, homeDepartment) || null,
         history_resources:
           !history || history === "默认"
             ? null
             : history === "无"
               ? []
-              : list(history),
+              : list(history).map(value => resolveCatalogKey(resources, value)),
       };
       if (!email(user.email)) fail("登录邮箱格式无效");
       if (!name) fail("姓名必填");
@@ -101,12 +105,12 @@ export function parseAdminRows(kind, rows, context = {}) {
       if (!validEnabled(active)) fail("启用列须填启用/停用");
       if (
         (role === "admin" || homeSector || homeDepartment) &&
-        (!sectors.includes(homeSector) || !departments.includes(homeDepartment))
+        (!SECTORS.includes(homeSector) || !departments.has(homeDepartment.toLowerCase()))
       )
         fail("所属Sector和所属部门必须使用模板枚举");
       if (
-        user.department.some((item) => !departments.includes(item)) ||
-        user.sector.some((item) => !sectors.includes(item))
+        user.department.some((item) => !departments.has(item.toLowerCase())) ||
+        user.sector.some((item) => !SECTORS.includes(item))
       )
         fail("授权部门或Sector无效");
       if (["owner", "lead"].includes(role) && !user.department.length)
@@ -123,7 +127,7 @@ export function parseAdminRows(kind, rows, context = {}) {
         (user.department.length || user.sector.length)
       )
         fail("管理员的授权部门/Sector请留空；所属组织仍必填");
-      if (user.history_resources?.some((item) => !resources.includes(item)))
+      if (user.history_resources?.some((item) => !HISTORY_RESOURCES.includes(item)))
         fail("历史费用权限包含未知资源大类");
       if (seen.has(user.email)) fail("文件中登录邮箱重复");
       seen.add(user.email);
@@ -136,27 +140,34 @@ export function parseAdminRows(kind, rows, context = {}) {
         id,
         name,
         sector,
-        department,
-        resourceType,
+        departmentText,
+        resourceText,
         owner,
         budgetText,
         active,
         reason,
       ] = cells;
+      const department = resolveCatalogKey(departments, departmentText);
+      const current = id && context.initiatives?.find(item => String(item.id) === id);
+      const requestedResource = resolveCatalogKey(resources, resourceText);
+      const resourceType = current?.resourceType && resolveCatalogKey(resources, current.resourceType) === requestedResource
+        ? current.resourceType : requestedResource;
+      const selectable = (group, key, previous) => key === previous ||
+        catalog[group].some(entry => entry.enabled && entry.key === key);
       const budget = Number(budgetText),
         numericId = id ? Number(id) : undefined;
       if (id && (!Number.isSafeInteger(numericId) || numericId <= 0))
         fail("项目ID须保留模板中的数字ID；新增项目留空");
       if (
         id &&
-        !(context.initiatives || []).some((item) => String(item.id) === id)
+        !current
       )
         fail("项目ID不属于当前规划版本");
       if (!name || !email(owner)) fail("Initiative名称与有效Owner邮箱必填");
       if (
-        !sectors.includes(sector) ||
-        !departments.includes(department) ||
-        !resources.includes(resourceType)
+        !SECTORS.includes(sector) ||
+        !selectable("departments", department, current?.department) ||
+        !selectable("resources", resourceType, current?.resourceType)
       )
         fail("Sector、部门或资源大类无效");
       if (!budgetText || !Number.isSafeInteger(budget) || budget < 0)
@@ -196,6 +207,10 @@ export function parseAdminRows(kind, rows, context = {}) {
 export async function exportWorkbook(kind, context = {}) {
   const definition = definitions[kind];
   if (!definition) throw Error("不支持的管理员模板");
+  const catalog = context.organizationCatalog;
+  const names = group => catalogOptions(catalog, group).map(({ key, label }) => key === label ? key : `${label}（${key}）`);
+  const departments = names("departments");
+  const resources = names("resources");
   const book = new (await excelLibrary()).Workbook();
   const metadata = book.addWorksheet("模板信息", { state: "hidden" });
   metadata.addRows([
@@ -246,7 +261,7 @@ export async function exportWorkbook(kind, context = {}) {
         : "已有项目请保留模板中的项目标识；新增留空。请删除无需更新的行，修改行填写变化原因。",
     ],
     ["部门", departments.join("、")],
-    ["Sector", sectors.join("、")],
+    ["Sector", SECTORS.join("、")],
     ["资源大类", resources.join("、")],
     [
       "角色",
@@ -272,8 +287,8 @@ export async function exportWorkbook(kind, context = {}) {
     [
       "示例（仅说明，不导入）",
       kind === "users"
-        ? "owner.demo@example.test | 示例Owner | owner | MKT | PCMO | 启用 | PCMO | MKT | 默认"
-        : "留空ID | 示例项目 | PCMO | MKT | MRD | owner.demo@example.test | 100000 | 启用 | 年度新增",
+        ? `owner.demo@example.test | 示例Owner | owner | ${catalogOptions(catalog, "departments")[0]?.key || ""} | PCMO | 启用 | PCMO | ${catalogOptions(catalog, "departments")[0]?.key || ""} | 默认`
+        : `留空ID | 示例项目 | PCMO | ${catalogOptions(catalog, "departments")[0]?.key || ""} | ${catalogOptions(catalog, "resources")[0]?.key || ""} | owner.demo@example.test | 100000 | 启用 | 年度新增`,
     ],
   ]);
   help.getColumn(1).width = 24;

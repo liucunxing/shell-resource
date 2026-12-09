@@ -1,6 +1,7 @@
 import { identityScopeKey, invalidateAuthorizedReads } from "./identity-scope";
 import { navigationFor } from "./navigation";
 import { keepUnchanged, watchLiveRead } from "./live-read";
+import { OrganizationProvider } from "./OrganizationLabels";
 import { LegendColorProvider } from "./LegendColors";
 import {
   useCallback,
@@ -11,7 +12,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { catalogOptions, organizationCatalog } from "./domain/organization-catalog.js";
 import { isActiveDealer } from "./domain/dealer-history";
+import { SECTORS } from "./domain/sectors.js";
 import E from "./domain/engine.js";
 import DATA from "./domain/demo-data.json";
 import * as api from "./api.js";
@@ -43,24 +46,26 @@ const portalMode = isPortalEntry();
 const demoMode = !portalMode && import.meta.env.VITE_DATA_MODE === "demo";
 if (!demoMode && !portalMode) api.acceptPortalEmail();
 
-export const roles = E.DEPARTMENTS.flatMap((department) => [
+const demoRolesFor = (catalog) => organizationCatalog(catalog).departments.flatMap(({ key: department, label }) => [
   ...[1, 2].map((number) => ({
     key: `owner-${department}-${number}`,
     role: "owner",
     department,
     ownerId: `${department}-${number}`,
-    label: `${department} · Marketer ${number}`,
+    label: `${label} · Marketer ${number}`,
   })),
   {
     key: `lead-${department}`,
     role: "lead",
     department,
-    label: `${department} · 部门负责人`,
+    label: `${label} · 部门负责人`,
   },
 ]).concat([
-  { key: "management", role: "management", sectors: ["PCMO", "CRTO", "B2B", "OEM"], label: "管理层 · 只读统览" },
+  { key: "management", role: "management", sectors: SECTORS, label: "管理层 · 只读统览" },
   { key: "admin", role: "admin", label: "管理员 · 数据与配置" },
 ]);
+
+export const roles = demoRolesFor();
 
 const homeFor = (identity) =>
   identity.role === "owner"
@@ -70,9 +75,9 @@ const homeFor = (identity) =>
       : identity.role === "admin"
         ? "admin-versions"
         : "management";
-const blankDepartments = () =>
+const blankDepartments = (catalog) =>
   Object.fromEntries(
-    E.DEPARTMENTS.map((id) => [
+    catalogOptions(catalog, "departments").map(({ key: id }) => [
       id,
       { id, status: "collecting", versions: [], comments: [] },
     ]),
@@ -107,7 +112,7 @@ export function normalizeWorkspace(payload) {
   const state = {
     ...blankState(),
     ...incoming,
-    departments: { ...blankDepartments(), ...(incoming.departments || {}) },
+    departments: { ...blankDepartments(incoming.organizationCatalog), ...(incoming.departments || {}) },
     initiatives: incoming.initiatives || payload.data?.initiatives || [],
     publications: incoming.publications || {},
     audit: incoming.audit || [],
@@ -197,7 +202,8 @@ export function WorkbenchProvider({ children }) {
   const [data, setData] = useState(
     demoMode ? DATA : { dealers: [], distributorDirectory: [] },
   );
-  const [identity, setIdentityState] = useState(demoMode ? roles[0] : null);
+  const demoRoles = useMemo(() => demoMode ? demoRolesFor(state.organizationCatalog) : [], [state.organizationCatalog]);
+  const [identity, setIdentityState] = useState(demoMode ? demoRoles[0] : null);
   const [previewActor, setPreviewActor] = useState(null);
   const [switchingPreview, setSwitchingPreview] = useState(false);
   const previewSwitch = useRef(false);
@@ -791,6 +797,13 @@ export function WorkbenchProvider({ children }) {
     }
   };
   const saveConfig = async (value) => {
+    if (demoMode && (value.organizationCatalog || value.legendColors)) {
+      if (identity?.role !== "admin") return false;
+      return mutate(next => {
+        Object.assign(next, value);
+        next.configRevision = (next.configRevision || 0) + 1;
+      }, "配置已保存。");
+    }
     const epoch = sessionEpoch.current;
     try {
       const result = await api.updateConfig({
@@ -908,7 +921,7 @@ export function WorkbenchProvider({ children }) {
   const setIdentity = (next) => {
     if (!demoMode) return false;
     const chosen =
-      typeof next === "string" ? roles.find((role) => role.key === next) : next;
+      typeof next === "string" ? demoRoles.find((role) => role.key === next) : next;
     if (!chosen || !inputReady()) return false;
     setIdentityState(chosen);
     setPage(homeFor(chosen));
@@ -937,7 +950,7 @@ export function WorkbenchProvider({ children }) {
     switchingPreview,
     startUserPreview,
     stopUserPreview,
-    roles: demoMode ? roles : users,
+    roles: demoMode ? demoRoles : users,
     apiMode: !demoMode,
     portalMode,
     devEmail,
@@ -976,7 +989,7 @@ export function WorkbenchProvider({ children }) {
     scenarioEpoch,
     inputReady,
   };
-  return <Context.Provider value={value}><LegendColorProvider colors={state.legendColors}>{children}</LegendColorProvider></Context.Provider>;
+  return <Context.Provider value={value}><OrganizationProvider catalog={state.organizationCatalog}><LegendColorProvider colors={state.legendColors}>{children}</LegendColorProvider></OrganizationProvider></Context.Provider>;
 }
 
 export function useWorkbench() {

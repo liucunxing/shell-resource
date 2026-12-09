@@ -9,9 +9,8 @@ const users = [{ email: "Owner@Example.COM", role: "owner", department: "MKT" }]
 
 async function workbook(state, rows) {
   const book = new ExcelJS.Workbook();
-  await book.xlsx.load(await X.exportWorkbook(state, admin));
+  await book.xlsx.load(await X.exportWorkbook({ ...state, initiatives: [] }, admin));
   const sheet = book.getWorksheet("预算与归属");
-  if (sheet.rowCount > 1) sheet.spliceRows(2, sheet.rowCount - 1);
   rows.forEach((row) => sheet.addRow(row));
   return book.xlsx.writeBuffer();
 }
@@ -19,14 +18,30 @@ async function workbook(state, rows) {
 it("accepts mixed-case owner and resources and confirms canonical resource values", async () => {
   const state = E.createState(data, "working");
   state.initiatives = [];
-  const values = ["mRd", "sp&a", "ICE REBATE", "CAPEX"];
+  const values = ["mRd", "sp&a", "ICE REBATE", "CAPEX", "bTl"];
   const preview = await X.previewImport(await workbook(state, values.map((resource, index) =>
     [`Case ${index}`, "PCMO", resource, "MKT", " OWNER@example.com ", 10],
   )), state, admin, users);
   expect(preview.errors).toEqual([]);
   X.confirmImport(preview, state, admin);
-  expect(state.initiatives.map((item) => item.resourceType)).toEqual(["MRD", "SP&A", "ICE Rebate", "Capex"]);
+  expect(state.initiatives.map((item) => item.resourceType)).toEqual(["MRD", "SP&A", "ICE Rebate", "Capex", "SP&A"]);
   expect(state.initiatives.every((item) => item.ownerId === "owner@example.com")).toBe(true);
+});
+
+it("matches old BTL projects by their original key even when an SP&A sibling exists", async () => {
+  const state = E.createState(data, "working");
+  const project = { ...state.initiatives[0], name: "Alias", sector: "PCMO", department: "MKT", budget: 10, ownerId: users[0].email };
+  state.initiatives = [
+    { ...project, id: "1", resourceType: "BTL" }, { ...project, id: "2", resourceType: "SP&A" },
+  ];
+  const row = type => ["Alias", "PCMO", type, "MKT", users[0].email, 20];
+  const ambiguous = await X.previewImport(await workbook(state, [row("btl")]), state, admin, users);
+  expect(ambiguous.errors.join()).toContain("原资源编码");
+  const preview = await X.previewImport(await workbook(state, [row("BTL"), row("SP&A")]), state, admin, users);
+  expect(preview.errors).toEqual([]);
+  expect(preview.changes.map(item => item.id)).toEqual(["1", "2"]);
+  X.confirmImport(preview, state, admin);
+  expect(state.initiatives.map(item => item.resourceType)).toEqual(["BTL", "SP&A"]);
 });
 
 it("treats casing-only edits as unchanged and still rejects unknown types or departments", async () => {

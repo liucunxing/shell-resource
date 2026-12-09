@@ -1,3 +1,4 @@
+import { useOrganizationLabels } from "../OrganizationLabels";
 import { HistoryPeriodTabs } from "./HistoryPeriodTabs";
 import { hasRsm, scopeHasRsm } from "../domain/organization-display";
 import { wholeMetric } from "../domain/metric-precision";
@@ -174,6 +175,7 @@ export function SdAnalysis({
   ytdCutoffMonth = 10,
   budgetReasons = [],
 }) {
+  const { resourceName } = useOrganizationLabels();
   const isEditor = variant === "editor";
   const visibleItems = showOwner
     ? allItems.filter(
@@ -510,7 +512,7 @@ export function SdAnalysis({
                       >
                         {item.name}
                       </Button>
-                      {!showOwner && <small>{item.resourceType}</small>}
+                      {!showOwner && <small>{resourceName(item.resourceType)}</small>}
                     </TableHead>
                     {showOwner && (
                       <TableCell>
@@ -520,7 +522,7 @@ export function SdAnalysis({
                           "—"}
                       </TableCell>
                     )}
-                    {showOwner && <TableCell>{item.resourceType}</TableCell>}
+                    {showOwner && <TableCell>{resourceName(item.resourceType)}</TableCell>}
                     <TableCell className="num" sortValue={itemGroups.reduce(
                           (sum, group) => sum + group.amount,
                           0,

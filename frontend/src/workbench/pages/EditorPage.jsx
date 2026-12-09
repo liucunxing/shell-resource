@@ -1,3 +1,4 @@
+import { organizationLabels } from "../OrganizationLabels";
 import { wholeMetric } from "../domain/metric-precision";
 import { DealerDetailButton } from "../DealerDetailAccess";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -452,6 +453,7 @@ function EditorContent({
   loadDistributorDirectory,
   notify,
 }) {
+  const { departmentName, resourceName } = organizationLabels(state.organizationCatalog);
   const i = view.initiatives.find((item) => item.id === initiativeId);
   const showRsm = hasRsm(i?.sector);
   const editable = Boolean(i && !previewMode && E.canEdit(state, i.id, identity));
@@ -979,7 +981,7 @@ function EditorContent({
       ),
     ),
   );
-  const allocationGroups = allocationColumnGroups(allocationExpenses, true, true, showRsm);
+  const allocationGroups = allocationColumnGroups(allocationExpenses, true, true, showRsm, resourceName);
   const allocationColumns = allocationGroups.flatMap((group) => group.columns);
   const awardsByDealer = awardedInitiativesByDealer(i, view.initiatives);
   const detailItems = detail?.ownerOthers
@@ -1158,11 +1160,12 @@ function EditorContent({
             <span className="resource-eyebrow">ALLOCATION WORKSPACE</span>
             <h1>{i.name}</h1>
             <p>
-              {i.sector} / {i.department} · {i.resourceType} · Owner{" "}
+              {i.sector} / {departmentName(i.department)} · {resourceName(i.resourceType)} · Owner{" "}
               {i.ownerId}
             </p>
           </div>
           <InitiativeSwitcher
+            catalog={state.organizationCatalog}
             initiatives={view.initiatives}
             currentId={i.id}
             onSelect={(id) => doGuard(() => navigate("editor", id))}
@@ -1237,7 +1240,7 @@ function EditorContent({
         {i.workflow?.requiresResubmission && (
           <Alert className="note-box warn">
             <AlertDescription>
-              待重新提交 · {i.workflow.returnReason}
+              待重新提交{i.workflow.returnReason && ` · ${i.workflow.returnReason}`}
             </AlertDescription>
           </Alert>
         )}
@@ -2685,7 +2688,7 @@ function EditorContent({
                                 {item.name}
                               </Button>
                             </TableCell>
-                            <TableCell>{item.resourceType}</TableCell>
+                            <TableCell>{resourceName(item.resourceType)}</TableCell>
                             <TableCell sortValue={row.amount}>
                               {wholeMetric(row.amount)}
                             </TableCell>

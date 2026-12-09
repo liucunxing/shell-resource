@@ -1,3 +1,4 @@
+import { catalogOptions, catalogLabel, organizationCatalog } from "../domain/organization-catalog";
 import { AdminImportPanel } from "./AdminImportPanel";
 import { wholeMetric } from "../domain/metric-precision";
 import { UserInitiativePicker } from "./UserInitiativePicker";
@@ -32,11 +33,10 @@ import E from "../domain/engine.js";
 import * as api from "../api.js";
 import { useWorkbench } from "../WorkbenchContext.jsx";
 import { departmentExpenseLimit } from "../domain/history-permissions";
+import { SECTORS } from "../domain/sectors.js";
 import "./admin-users-v19.css";
 
 const PAGE_SIZE = 20;
-const DEPARTMENTS = ["MKT", "ICE", "CAPEX"];
-const SECTORS = ["PCMO", "CRTO", "B2B", "OEM"];
 const HISTORY_RESOURCES = ["ICE Rebate", "MRD", "SP&A", "Capex"];
 const EMPTY_FILTERS = {
   email: "",
@@ -49,7 +49,7 @@ const EMPTY_USER = {
   email: "",
   display_name: "",
   role: "owner",
-  department: ["MKT"],
+  department: [],
   sector: [],
   enabled: true,
   affiliation_sector: "",
@@ -62,14 +62,14 @@ const ROLE_LABELS = {
   management: "最高管理层",
   admin: "系统管理员",
 };
-export const userDepartmentOptions = (current) => [
-  ...new Set([...DEPARTMENTS, ...E.departments(current)].filter(Boolean)),
-];
-export const departmentAfterRoleChange = (role, current) =>
+export const userDepartmentOptions = (current, catalog) => [...new Set([
+  ...catalogOptions(catalog, "departments").map(entry => entry.key), ...E.departments(current),
+])];
+export const departmentAfterRoleChange = (role, current, catalog) =>
   ["owner", "lead"].includes(role)
     ? E.departments(current).length
       ? E.departments(current)
-      : [DEPARTMENTS[0]]
+      : userDepartmentOptions([], catalog).slice(0, 1)
     : [];
 export const sectorAfterRoleChange = (role, current) => {
   if (!["owner", "lead", "management"].includes(role)) return [];
@@ -88,9 +88,9 @@ export const ownerSectorOptions = (department, leadSectorsByDepartment = {}) =>
         ),
       )
     : [];
-export const hasValidAffiliation = (user) =>
+export const hasValidAffiliation = (user, catalog) =>
   SECTORS.includes(user.affiliation_sector) &&
-  DEPARTMENTS.includes(user.affiliation_department);
+  organizationCatalog(catalog).departments.some(entry => entry.key === user.affiliation_department);
 export const initiativesForUser = (user, items = []) =>
   items.filter(
     (item) =>
@@ -199,6 +199,9 @@ export function AdminUsersPanel() {
     switchingPreview,
     loading: workspaceLoading,
   } = useWorkbench();
+  const catalog = state.organizationCatalog;
+  const departmentName = key => catalogLabel(catalog, "departments", key);
+  const resourceName = key => catalogLabel(catalog, "resources", key);
   const opener = useRef(null);
   const [transfers, setTransfers] = useState({});
   const [draftFilters, setDraftFilters] = useState(EMPTY_FILTERS);
@@ -268,7 +271,7 @@ export function AdminUsersPanel() {
             affiliation_department: user.affiliation_department || "",
             history_resources: user.history_resources ?? null,
           }
-        : { ...EMPTY_USER },
+        : { ...EMPTY_USER, department: departmentAfterRoleChange("owner", [], catalog) },
     );
     setTransfers({});
     const items = state?.initiatives || [];
@@ -296,7 +299,7 @@ export function AdminUsersPanel() {
         setFormError("姓名不能为空。");
         return;
       }
-      if (form.role === "admin" && !hasValidAffiliation(form)) {
+      if (form.role === "admin" && !hasValidAffiliation(form, catalog)) {
         setFormError("系统管理员必须选择所属 Sector 和 Department。");
         return;
       }
@@ -414,7 +417,10 @@ export function AdminUsersPanel() {
           onSubmit={(event) => {
             event.preventDefault();
             setOffset(0);
-            setFilters({ ...draftFilters });
+            const name = draftFilters.department.trim().toLowerCase();
+            const selected = organizationCatalog(catalog).departments.find(entry =>
+              entry.key.toLowerCase() === name || entry.label.toLowerCase() === name);
+            setFilters({ ...draftFilters, department: selected?.key || draftFilters.department });
           }}
         >
           <Label className="form-field">
@@ -460,7 +466,7 @@ export function AdminUsersPanel() {
             <Input
               list="admin-user-filter-departments"
               value={draftFilters.department}
-              maxLength={32}
+              maxLength={80}
               placeholder="全部部门"
               onChange={(event) =>
                 setDraftFilters({
@@ -470,8 +476,8 @@ export function AdminUsersPanel() {
               }
             />
             <datalist id="admin-user-filter-departments">
-              {DEPARTMENTS.map((value) => (
-                <NativeSelectOption key={value} value={value} />
+              {organizationCatalog(catalog).departments.map(({ key, label }) => (
+                <NativeSelectOption key={key} value={key}>{label}</NativeSelectOption>
               ))}
             </datalist>
           </Label>
@@ -561,7 +567,7 @@ export function AdminUsersPanel() {
                                   variant="outline"
                                   key={`${sector}-${department}`}
                                 >
-                                  {sector} / {department}
+                                  {sector} / {departmentName(department)}
                                 </Badge>
                               )),
                             )}
@@ -606,15 +612,15 @@ export function AdminUsersPanel() {
                     </div>
                   </TableCell>
                   <TableCell>
-                    {hasValidAffiliation(user)
-                      ? `${user.affiliation_sector} / ${user.affiliation_department}`
+                    {hasValidAffiliation(user, catalog)
+                      ? `${user.affiliation_sector} / ${departmentName(user.affiliation_department)}`
                       : user.role === "admin" ? "待配置" : "—"}
                     <small className="v19-user-permission-source">
                       {user.role === "management" ? "按授权业务线"
                         : ["owner", "lead"].includes(user.role) ? "按授权部门"
                         : user.history_resources == null
                         ? "沿用所属部门"
-                        : `用户单独配置：${user.history_resources.join("、") || "全部隐藏"}`}
+                        : `用户单独配置：${user.history_resources.map(resourceName).join("、") || "全部隐藏"}`}
                     </small>
                   </TableCell>
                 </TableRow>
@@ -746,7 +752,7 @@ export function AdminUsersPanel() {
                           role: event.target.value,
                           department: departmentAfterRoleChange(
                             event.target.value,
-                            form.department,
+                            form.department, catalog,
                           ),
                           sector: sectorAfterRoleChange(
                             event.target.value,
@@ -794,7 +800,7 @@ export function AdminUsersPanel() {
                         role="group"
                         aria-label="选择部门"
                       >
-                        {userDepartmentOptions(form.department).map((value) => (
+                        {userDepartmentOptions(form.department, catalog).map((value) => (
                           <Button
                             variant={
                               form.department.includes(value)
@@ -825,7 +831,7 @@ export function AdminUsersPanel() {
                               });
                             }}
                           >
-                            {value}
+                            {departmentName(value)}
                           </Button>
                         ))}
                       </div>
@@ -935,9 +941,9 @@ export function AdminUsersPanel() {
                       <NativeSelectOption value="">
                         请选择 Department
                       </NativeSelectOption>
-                      {DEPARTMENTS.map((value) => (
+                      {userDepartmentOptions(form.affiliation_department, catalog).map((value) => (
                         <NativeSelectOption key={value} value={value}>
-                          {value}
+                          {departmentName(value)}
                         </NativeSelectOption>
                       ))}
                     </NativeSelect>
@@ -962,7 +968,7 @@ export function AdminUsersPanel() {
                         <Label key={resource}>
                           <Checkbox
                             disabled={
-                              !hasValidAffiliation(form) ||
+                              !hasValidAffiliation(form, catalog) ||
                               !departmentExpenseLimit(
                                 form.affiliation_department,
                               ).includes(resource)
@@ -985,7 +991,7 @@ export function AdminUsersPanel() {
                               })
                             }
                           />
-                          {resource}
+                          {resourceName(resource)}
                         </Label>
                       ))}
                     </div>

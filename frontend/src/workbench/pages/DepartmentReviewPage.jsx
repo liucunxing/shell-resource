@@ -1,3 +1,4 @@
+import { organizationLabels } from "../OrganizationLabels";
 import { keepUnchanged, readWhileMounted } from "../live-read";
 import { wholeMetric } from "../domain/metric-precision";
 import { Alert, AlertDescription } from "../../components/ui/alert";
@@ -57,6 +58,7 @@ export function departmentWindowOpen(version) {
 export function DepartmentReviewPage() {
   const { state, identity, refresh, notify, previewMode, apiMode } =
     useWorkbench();
+  const { departmentName } = organizationLabels(state.organizationCatalog);
   const scopes = useMemo(
     () => [
       ...new Map(
@@ -198,7 +200,7 @@ export function DepartmentReviewPage() {
       <PlanningVersionBar
         scope={
           scopes.length <= 1 && selectedScope
-            ? `${selectedScope.sector} / ${selectedScope.department}`
+            ? `${selectedScope.sector} / ${departmentName(selectedScope.department)}`
             : ""
         }
       >
@@ -212,7 +214,7 @@ export function DepartmentReviewPage() {
               {identity.role === "admin" && <NativeSelectOption value="__all__">全部</NativeSelectOption>}
               {scopes.map(([key, item]) => (
                 <NativeSelectOption key={key} value={key}>
-                  {item.sector} · {item.department}
+                  {item.sector} · {departmentName(item.department)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
@@ -294,7 +296,7 @@ export function DepartmentReviewPage() {
                       <TableCell>
                         <strong>{item.name}</strong>
                       </TableCell>
-                      {allScopes && <><TableCell>{item.sector}</TableCell><TableCell>{item.department}</TableCell></>}
+                      {allScopes && <><TableCell>{item.sector}</TableCell><TableCell>{departmentName(item.department)}</TableCell></>}
                       <TableCell>{item.ownerLabel || item.ownerId}</TableCell>
                       <TableCell>
                         <Badge

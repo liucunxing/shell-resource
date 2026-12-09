@@ -226,7 +226,9 @@ class WorkspaceService:
                     budget_ids, admin=self.user.role == "admin"
                 )
             ]
+        catalog = await self.repository.organization_catalog(config)
         state = {
+            "organizationCatalog": catalog.model_dump(),
             "schemaVersion": 3 if version else 2,
             "legendColors": (
                 (config.reference or {}).get("displaySettings", {}).get("legendColors", {})
@@ -248,13 +250,13 @@ class WorkspaceService:
             "initiatives": initiatives,
             "ownInitiatives": own_drafts,
             "departments": {
-                name: {
+                entry.key: {
                     "status": "collecting",
                     "versions": [],
                     "activeVersionId": None,
                     "comments": [],
                 }
-                for name in ("MKT", "ICE", "CAPEX")
+                for entry in catalog.departments
             },
             "reference": snapshot["manifest"],
             "guide": config.guide if config else {"version": 0, "text": ""},
