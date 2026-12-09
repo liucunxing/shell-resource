@@ -69,4 +69,22 @@ describe("configured legend colors", () => {
     expect(html).not.toContain("项目甲颜色选择");
     expect(legendColorPayload(colors).initiatives).toEqual(colors.initiatives);
   });
+  it("shows the current resource name and only asks for a name when adding an entry", () => {
+    vi.mocked(useWorkbench).mockReturnValue({
+      state: {
+        organizationCatalog: {
+          departments: [{ key: "CAPEX", label: "NRD", enabled: true }],
+          resources: [{ key: "MRD", label: "市场费用", enabled: true }],
+        },
+      },
+      identity: { email: "admin@example.test" },
+      saveConfig: vi.fn(),
+      previewMode: false,
+    } as never);
+    const html = renderToStaticMarkup(<AdminLegendColors />);
+    expect(html).toContain('value="市场费用"');
+    expect(html).toContain("新增资源大类名称");
+    expect(html).not.toContain("编码");
+    expect(html).not.toContain("MRD");
+  });
 });

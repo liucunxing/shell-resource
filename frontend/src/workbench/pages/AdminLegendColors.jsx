@@ -37,51 +37,47 @@ export function legendColorPayload(draft) {
 }
 
 const groups = { resources: "资源大类", departments: "部门" };
-const reservedKeys = new Set([...Object.getOwnPropertyNames(Object.prototype), "prototype"].map(key => key.toLowerCase()));
-
 function validateRows(group, rows) {
   const used = new Set();
   for (const { key, label } of rows) {
-    if (!key || !label.trim()) throw new Error(`请填写${groups[group]}编码和名称。`);
-    if (reservedKeys.has(key.toLowerCase()) || (group === "resources" && [key, label.trim()].some(name => name.toUpperCase() === "BTL")))
-      throw new Error(`编码“${key}”已保留，请更换编码。`);
-    if (/[|,，;；、\p{Cc}]/u.test(key + label))
-      throw new Error("编码和名称中不能包含逗号、分号、顿号、竖线或控制字符。");
-    const tokens = new Set([key.toLowerCase(), label.trim().toLowerCase()]);
+    const name = label.trim();
+    if (!name) throw new Error(`请填写${groups[group]}名称。`);
+    if (group === "resources" && name.toUpperCase() === "BTL")
+      throw new Error("“BTL”已用于历史费用归类，请使用其他名称。");
+    if (/[|,，;；、\p{Cc}]/u.test(name))
+      throw new Error("名称中不能包含逗号、分号、顿号、竖线或控制字符。");
+    const tokens = new Set([key.toLowerCase(), name.toLowerCase()]);
     for (const token of tokens) {
-      if (used.has(token)) throw new Error(`${groups[group]}“${label}”与已有编码或名称重名，请核对已移除项。`);
+      if (used.has(token)) throw new Error(`${groups[group]}名称“${name}”已被占用，请核对现有名称及已移除项。`);
       used.add(token);
     }
   }
 }
 
 function AddCatalogEntry({ group, rows, disabled, onAdd }) {
-  const [key, setKey] = useState("");
   const [label, setLabel] = useState("");
   const [error, setError] = useState("");
   const title = groups[group];
   return (
     <form className="studio-inline-controls catalog-add-entry" onSubmit={event => {
       event.preventDefault();
-      const code = group === "departments" ? key.trim().toUpperCase() : key.trim();
-      const entry = { key: code, label: label.trim() || code, enabled: true };
       try {
+        const entry = {
+          key: crypto.randomUUID().replaceAll("-", "").toUpperCase(),
+          label: label.trim(),
+          enabled: true,
+        };
         validateRows(group, [...rows, entry]);
         onAdd(entry);
-        setKey("");
         setLabel("");
         setError("");
       } catch (failure) { setError(failure.message); }
     }}>
-      <Label>新增{title}编码
-        <Input disabled={disabled} maxLength={group === "departments" ? 32 : 64}
-          value={key} onChange={event => { setKey(event.target.value); setError(""); }} />
-      </Label>
       <Label>新增{title}名称
-        <Input disabled={disabled} maxLength={80} placeholder="默认使用编码"
+        <Input disabled={disabled} maxLength={80}
           value={label} onChange={event => { setLabel(event.target.value); setError(""); }} />
       </Label>
-      <Button variant="outline" type="submit" disabled={disabled || !key.trim()}>新增{title}</Button>
+      <Button variant="outline" type="submit" disabled={disabled || !label.trim()}>新增{title}</Button>
       {error && <p role="alert" className="legend-color-error">{error}</p>}
     </form>
   );
@@ -145,7 +141,7 @@ function CatalogEditor({ savedCatalog, savedColors, saveConfig, previewMode, tab
       <div className="panel-header">
         <div>
           <h2>部门与资源大类</h2>
-          <p>编码用于关联业务记录。可以修改显示名称和图例颜色，移除的选项会保留已有项目和人员的归属。</p>
+          <p>改名后，已有项目和人员继续归属同一条目。移除后，已有归属仍可查看。</p>
         </div>
       </div>
       <Tabs value={tab} onValueChange={setTab}>
@@ -161,7 +157,6 @@ function CatalogEditor({ savedCatalog, savedColors, saveConfig, previewMode, tab
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>编码</TableHead>
                   <TableHead>{title}名称</TableHead>
                   <TableHead>图例颜色</TableHead>
                   <TableHead>操作</TableHead>
@@ -175,16 +170,16 @@ function CatalogEditor({ savedCatalog, savedColors, saveConfig, previewMode, tab
                   const color = valid && value.trim() ? value.trim() : base;
                   return (
                     <TableRow key={row.key}>
-                      <TableCell>{row.key}{!row.enabled && <small>已移除</small>}</TableCell>
                       <TableCell sortValue={row.label}>
-                        <Input aria-label={`${row.key} 名称`} value={row.label} maxLength={80}
+                        <Input aria-label={`${row.label || title} 名称`} value={row.label} maxLength={80}
                           disabled={disabled} onChange={event => changeRow(group, row.key, { label: event.target.value })} />
+                        {!row.enabled && <small>已移除</small>}
                       </TableCell>
                       <TableCell>
                         <div className="legend-color-inputs">
-                          <Input type="color" aria-label={`${row.key}颜色选择`} value={color} disabled={disabled}
+                          <Input type="color" aria-label={`${row.label || title}颜色选择`} value={color} disabled={disabled}
                             onChange={event => changeColor(group, row.key, event.target.value)} />
-                          <Input aria-label={`${row.key}颜色代码`} value={value} placeholder={`默认 ${base}`}
+                          <Input aria-label={`${row.label || title}颜色代码`} value={value} placeholder={`默认 ${base}`}
                             maxLength={7} aria-invalid={!valid} disabled={disabled}
                             onChange={event => changeColor(group, row.key, event.target.value)} />
                           <span className="legend-color-preview" style={{
