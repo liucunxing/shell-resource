@@ -261,3 +261,5 @@ PCMO 页面同时提供 SD、RSM 筛选时，两个列表按当前业务范围�
 Owner 先选定经销商名单，再选择 Total、Oil Level 或 DPF1 作为 Vol/C3 试算层级。Total 沿用原历史表；Oil Level 仅 PCMO/CRTO，选 PA 或 MS；DPF1 仅 PCMO/CRTO/B2B，可多选。DPF1 候选限已选经销商、所选年度销量合计不为零的去重值。新层级数据只读取 PostgreSQL `data.distributor_dpf1_level_sellin_history`，按业务线及经销商编码汇总；当前名单中编码对应多个身份时拒绝歧义匹配。无对应销量或 C3 的已选经销商分配为零，负净权重截零，全部权重为零禁止应用。历史投资试算继续使用 Total 口径。
 
 2026-12-09 补充：拆分层级与历史年份同一行，采用级联选择；快捷方案按钮决定 Vol/C3 试算口径，并将所选指标作为详情默认口径，不再显示独立 Vol/C3 切换。
+
+级联菜单使用源字段名 `oil_level` 和 `dpf1`；oil_level 值从源表读取并限制在 PA/MS，加载和错误状态显示在右侧选项区域。

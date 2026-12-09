@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
-import { availableDpf1, levelWeights } from "../src/workbench/domain/level-allocation.js";
+import { availableDpf1, availableOilLevels, levelWeights } from "../src/workbench/domain/level-allocation.js";
 import { allocateByHistory } from "../src/workbench/domain/history-allocation";
+
+it("reads allowed oil levels from source data without inventing absent values", () => {
+  expect(availableOilLevels([{ oil_level: "MS" }, { oil_level: "MS" }, { oil_level: "unknown" }, { oil_level: null }])).toEqual(["MS"]);
+  expect(availableOilLevels([{ oil_level: "PA" }, { oil_level: "MS" }])).toEqual(["MS", "PA"]);
+});
 
 it("lists only DPF1 values with nonzero volume in the chosen year", () => {
   const rows = [
