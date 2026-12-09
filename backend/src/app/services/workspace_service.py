@@ -393,6 +393,11 @@ class WorkspaceService:
                     )
                     if payload.editorState is not None else None
                 )
+                if (budget.editor_state and payload.editorState
+                        and payload.editorState.trial and budget.editor_state.get("trial")):
+                    for key in ("dimension", "dimensionValues"):
+                        if key not in payload.editorState.trial.model_fields_set:
+                            budget.editor_state["trial"].pop(key, None)
             if budget.planning_version_id:
                 planning = PlanningService(self.session, self.user)
                 workflow = await planning.ensure_state(budget.id)

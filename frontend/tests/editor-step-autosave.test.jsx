@@ -444,7 +444,7 @@ it("retains trial metadata when autosaving forward after visiting earlier steps"
 
 it("restores the applied history period and clears the choice only after confirming clear amounts", () => {
   prepareTrial();
-  const controls = () => elements(render()).find(node => node.props.onPeriodChange && node.props.onMetricChange);
+  const controls = () => elements(render()).find(node => node.props.onPeriodChange && node.props.children);
   controls().props.onPeriodChange("2026Ytd");
   button(render(), "按Actual C3采用").props.onClick();
   harness.slots = [];

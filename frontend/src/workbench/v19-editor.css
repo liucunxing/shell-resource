@@ -250,6 +250,27 @@
   flex-wrap: wrap;
   margin: 0;
 }
+
+.v19-editor .v19-product-basis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: inherit;
+}
+.v19-editor .v19-product-basis > span { font-size: inherit; color: inherit; }
+.v19-editor .v19-basis-trigger { min-width: 170px; justify-content: space-between; }
+.v19-basis-popover { display: flex; width: auto; max-width: min(95vw, 560px); padding: 4px; }
+.v19-basis-levels { display: flex; flex-direction: column; min-width: 150px; }
+.v19-basis-levels button, .v19-basis-options > button { width: 100%; justify-content: space-between; }
+.v19-basis-levels .is-expanded { background: #f1f3f5; }
+.v19-basis-options { display: flex; flex-direction: column; gap: 6px; width: 230px; min-width: 0; padding: 4px 6px; border-left: 1px solid #e2e8f0; }
+.v19-basis-options-oil { width: 115px; }
+.v19-basis-options p { font-size: 12px; }
+.v19-basis-option-list { max-height: 240px; overflow-y: auto; }
+.v19-basis-option { display: flex; align-items: center; gap: 8px; padding: 7px 4px; }
+.v19-basis-option label { overflow-wrap: anywhere; }
 .v19-editor .studio-trial-panel {
   min-width: 0;
   margin: 0 0 16px;

@@ -130,6 +130,7 @@ export const reviewDepartment = (versionId, action, value) => request(
 );
 export const distributors = () => request("/distributors");
 export const getDraft = (id) => request(`/initiatives/${encodeURIComponent(id)}/draft`);
+export const productHistory = (id) => request(`/initiatives/${encodeURIComponent(id)}/product-history`);
 export const saveDraft = (id, item, expectedRevision = item.revision) =>
   request(`/initiatives/${encodeURIComponent(id)}/draft`, {
     method: "PUT",
