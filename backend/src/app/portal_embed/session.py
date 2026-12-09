@@ -4,7 +4,7 @@ import hashlib
 import json
 import secrets
 import time
-from typing import Annotated
+from typing import Annotated, cast
 from uuid import uuid4
 
 from fastapi import Depends, HTTPException, Request
@@ -111,7 +111,7 @@ async def _find_session(
         statement = statement.where(PortalSessionDO.expires_at > int(time.time()))
     if lock:
         statement = statement.with_for_update()
-    return await db.scalar(statement)
+    return cast(PortalSessionDO | None, await db.scalar(statement))
 
 
 async def session_context(
