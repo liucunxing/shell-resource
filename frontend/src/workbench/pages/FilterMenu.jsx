@@ -7,7 +7,7 @@ import { Label } from "../../components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
 import "./filter-menu.css";
 
-export function FilterMenu({ label, options, selected = [], onChange, searchable }) {
+export function FilterMenu({ label, options, selected = [], onChange, searchable, emptyLabel, clearLabel }) {
   const id = useId();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -25,7 +25,7 @@ export function FilterMenu({ label, options, selected = [], onChange, searchable
     document.addEventListener("scroll", handleScroll, true);
     return () => document.removeEventListener("scroll", handleScroll, true);
   }, [open]);
-  const allLabel = searchable ? `全部 ${label}` : `全部${label}`;
+  const allLabel = emptyLabel || (searchable ? `全部 ${label}` : `全部${label}`);
   const search = query.trim().toLowerCase();
   const matches = search
     ? options.filter((option) => [option.label, option.scope, option.value].some(
@@ -78,7 +78,7 @@ export function FilterMenu({ label, options, selected = [], onChange, searchable
           disabled={!selected.length}
           onClick={() => onChange([])}
         >
-          恢复全部
+          {clearLabel || "恢复全部"}
         </Button>
         <div className="v19-filter-options">
           {matches.length ? matches.map(({ value, label: name, scope }, index) => {

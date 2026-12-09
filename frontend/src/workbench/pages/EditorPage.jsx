@@ -9,6 +9,7 @@ import { MetricHelp } from "./MetricHelp";
 import { InitiativeSwitcher } from "./InitiativeSwitcher";
 import { SdAnalysis } from "./SdAnalysis.jsx";
 import { FilterMenu } from "./FilterMenu";
+import { AllocationBasisSelector } from "./AllocationBasisSelector";
 import { ResourceDetailDrawer } from "./ResourceDetailDrawer";
 import {
   compactColumnLabel,
@@ -49,6 +50,8 @@ import { Fragment, useEffect, useRef, useLayoutEffect, useState } from "react";
 import { useWorkbench } from "../WorkbenchContext.jsx";
 import E from "../domain/engine.js";
 import { allocateByHistory } from "../domain/history-allocation";
+import { productHistory } from "../api.js";
+import { availableDpf1, levelWeights } from "../domain/level-allocation.js";
 import { restoredTrial, trialDraftState } from "../domain/trial-draft.js";
 import {
   allocationHistoryField,
@@ -473,8 +476,12 @@ function EditorContent({
   const trial = restoredTrial(i);
   const [detail, setDetail] = useState(null);
   const [modal, setModal] = useState(null),
-    [historyMetric, setHistoryMetric] = useState("c3"),
+    [historyMetric, setHistoryMetric] = useState(() => trial?.metric === "vol" ? "vol" : "c3"),
     [historyPeriod, setHistoryPeriod] = useState(() => trial?.period || "2025"),
+    [dimension, setDimension] = useState(() => trial?.dimension || "total"),
+    [dimensionValues, setDimensionValues] = useState(() => trial?.dimensionValues || []),
+    [productRows, setProductRows] = useState(null),
+    [productError, setProductError] = useState(""),
     [activeStep, setActiveStep] = useState(() => restoredEditorStep(identity, state.planningVersion?.id, i, editable)),
     [balanceIds, setBalanceIds] = useState([]),
     [scopeSearch, setScopeSearch] = useState(""),
@@ -496,7 +503,29 @@ function EditorContent({
     ),
     [busy, setBusy] = useState(false);
   const allocationEditOrder = useRef(null);
-  const appliedTrial = trial?.period === historyPeriod ? trial.metric : null;
+  const trialMatches = trial?.period === historyPeriod && (trial?.dimension || "total") === dimension &&
+    JSON.stringify([...(trial?.dimensionValues || [])].sort()) === JSON.stringify([...dimensionValues].sort());
+  const appliedTrial = trialMatches ? trial.metric : null;
+  useEffect(() => {
+    if (dimension === "total" || !apiMode) return undefined;
+    let current = true;
+    setProductRows(null);
+    setProductError("");
+    productHistory(initiativeId).then((rows) => {
+      if (current) setProductRows(rows);
+    }).catch((error) => {
+      if (current) setProductError(error.message || "产品层级历史数据加载失败");
+    });
+    return () => { current = false; };
+  }, [dimension, apiMode, initiativeId]);
+  useEffect(() => {
+    if (dimension !== "dpf1" || !productRows) return;
+    const valid = new Set(availableDpf1(productRows, historyPeriod === "2025" ? "2025" : "2026", (i?.rows || []).map((row) => row.dealerId)));
+    setDimensionValues((current) => {
+      const next = current.filter((value) => valid.has(value));
+      return next.length === current.length ? current : next;
+    });
+  }, [dimension, productRows, historyPeriod, i?.rows]);
   useEffect(() => { setFillNotice(null); }, [initiativeId, historyPeriod]);
   useEffect(() => {
     if (previousAcknowledgement.current !== acknowledgementFingerprint) {
@@ -861,7 +890,7 @@ function EditorContent({
   const historyFill = (metric, period = historyPeriod) =>
     doGuard(() => {
       try {
-        if (trial?.metric === metric && trial.period === period) {
+        if (trialMatches && trial?.metric === metric && trial.period === period) {
           const baseline = new Map(trial.baselineRows.map(row => [row.dealerId, row]));
           if (update({ rows: i.rows.map(row => ({ ...row, ...baseline.get(String(row.dealerId)) })) })) {
             notify("已撤销快捷方案，恢复试算前的分配。");
@@ -873,9 +902,19 @@ function EditorContent({
           throw Error("其他预算安排超过总预算，无法辅助填充。");
         const field = allocationHistoryField(metric, period);
         const label = `${period === "2026Ytd" ? "2026 YTD" : "2025 全年"} ${metric === "vol" ? "Delivery Vol" : metric === "investment" ? "历史投资" : "C3"}`;
+        if (dimension !== "total" && (!productRows || !dimensionValues.length))
+          throw Error("请选择产品层级及具体范围，等待历史数据加载完成后再试算。");
+        const year = period === "2025" ? "2025" : "2026";
+        const weights = dimension === "total" ? null : levelWeights(
+          productRows, `${metric === "vol" ? "volume" : "c3"}_${year}`, dimension, dimensionValues,
+        );
+        const allocationDealers = weights ? dealers.map((dealer) => {
+          const value = weights.get(String(dealer.id)) || 0;
+          return { ...dealer, history: { vol2025: value, c32025: value, vol2026Ytd: value, c32026Ytd: value } };
+        }) : dealers;
         const allocation = allocateByHistory(
           i.rows,
-          dealers,
+          allocationDealers,
           available,
           field,
           i.sector,
@@ -885,12 +924,13 @@ function EditorContent({
           setFillNotice(null);
           throw Error("历史权重合计为 0，不能应用试算。");
         }
+        if (metric === "vol" || metric === "c3") setHistoryMetric(metric);
         const originalRows = trial?.baselineRows || i.rows;
         if (update({
           rows: allocation.rows,
           editorState: {
             ...i.editorState,
-            trial: trialDraftState(i, allocation.rows, metric, period, originalRows),
+            trial: trialDraftState(i, allocation.rows, metric, period, originalRows, dimension, dimensionValues),
           },
         }, true)) {
           setFillNotice({
@@ -1115,6 +1155,7 @@ function EditorContent({
   );
   const changeHistoryPeriod = (period) => {
     allocationEditOrder.current = null;
+    if (period !== historyPeriod && dimension === "dpf1") setDimensionValues([]);
     setHistoryPeriod(period);
     setAllocationPage(1);
   };
@@ -1753,9 +1794,21 @@ function EditorContent({
                 <HistoryControls
                   period={historyPeriod}
                   onPeriodChange={changeHistoryPeriod}
-                  metric={historyMetric}
-                  onMetricChange={setHistoryMetric}
                 >
+                  <AllocationBasisSelector
+                    sector={i.sector}
+                    dimension={dimension}
+                    values={dimensionValues}
+                    options={availableDpf1(productRows || [], historyPeriod === "2025" ? "2025" : "2026", i.rows.map((row) => row.dealerId))}
+                    loading={dimension !== "total" && productRows === null && !productError}
+                    error={productError}
+                    onDimensionChange={(value) => {
+                      setDimension(value);
+                      setDimensionValues([]);
+                      setFillNotice(null);
+                    }}
+                    onValuesChange={setDimensionValues}
+                  />
                   <Label className="v19-allocated-only">
                     <Checkbox
                       checked={allocatedOnly}
@@ -1781,7 +1834,7 @@ function EditorContent({
                         variant="outline"
                         aria-pressed={appliedTrial === metric}
                         className={appliedTrial === metric ? "v19-trial-selected" : undefined}
-                        disabled={!editable || !i.rows.length}
+                        disabled={!editable || !i.rows.length || (dimension !== "total" && (metric === "investment" || !productRows || !dimensionValues.length || !!productError))}
                         onClick={() => historyFill(metric)}
                       >
                         {label}

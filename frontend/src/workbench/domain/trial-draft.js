@@ -28,9 +28,9 @@ export function restoredTrial(initiative) {
   return { ...trial, baselineRows };
 }
 
-export function trialDraftState(initiative, rows, metric, period, baselineRows) {
+export function trialDraftState(initiative, rows, metric, period, baselineRows, dimension = "total", dimensionValues = []) {
   return {
-    metric, period, baselineRows: normalizeRows(baselineRows),
+    metric, period, dimension, dimensionValues, baselineRows: normalizeRows(baselineRows),
     allocationFingerprint: trialAllocationFingerprint({ ...initiative, rows }),
   };
 }

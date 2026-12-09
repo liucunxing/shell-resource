@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from typing import cast as type_cast
 
 from sqlalchemy import (
     SQLColumnExpression,
@@ -111,17 +112,17 @@ class AdminRepository:
         return matching[offset:offset + limit], len(matching), [user for user, _, _ in rows]
 
     async def user_by_email(self, email: str) -> UserPermissionDO | None:
-        return await self.session.scalar(
+        return type_cast(UserPermissionDO | None, await self.session.scalar(
             select(UserPermissionDO).where(func.lower(UserPermissionDO.email) == email.lower())
-        )
+        ))
 
     async def locked_user(self, user_id: int) -> UserPermissionDO | None:
-        return await self.session.scalar(
+        return type_cast(UserPermissionDO | None, await self.session.scalar(
             select(UserPermissionDO)
             .where(UserPermissionDO.id == user_id)
             .with_for_update()
             .execution_options(populate_existing=True)
-        )
+        ))
 
     async def locked_enabled_users_by_department(
         self, department: str
