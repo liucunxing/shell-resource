@@ -32,10 +32,19 @@ def default_role_resources() -> dict[str, list[str]]:
     return {role: [] for role in ("owner", "lead", "management", "admin")}
 
 
+def configured_history_resources_by_department(
+    reference: Mapping[str, Any] | None,
+) -> dict[str, list[str]]:
+    mapping = (reference or {}).get("historyResourcesByDepartment")
+    return mapping if isinstance(mapping, dict) else {}
+
+
 def historical_resource_access(
     user: object,
     department_resources: dict | None = None,
     role_resources: dict | None = None,
+    *,
+    reference: Mapping[str, Any] | None = None,
 ) -> dict:
     """Resolve expense columns within the caller's independently enforced business scope."""
     del role_resources
@@ -49,9 +58,11 @@ def historical_resource_access(
         resources = list(RESOURCE_TYPES) if valid_management_sectors(sectors) else []
         return {"source": "authorized-sectors", "resources": resources}
     if role in {"owner", "lead"}:
-        limits = default_department_resources()
+        mapping = default_department_resources() | configured_history_resources_by_department(
+            reference,
+        )
         visible = {
-            field for dep in departments(value("department")) for field in limits.get(dep, [])
+            field for dep in departments(value("department")) for field in mapping.get(dep, [])
         }
         return {
             "source": "authorized-departments",
@@ -59,8 +70,7 @@ def historical_resource_access(
         }
 
     sector, department = value("affiliation_sector"), value("affiliation_department")
-    # Historical column grants are independent of the planning catalog.
-    # Adding a department never grants it access to an existing expense stream.
+    # Administrators retain their affiliation-based ceiling and existing personal restrictions.
     limits = default_department_resources()
     if sector not in SECTORS or not isinstance(department, str) or not department:
         return {"source": "missing-department", "resources": []}

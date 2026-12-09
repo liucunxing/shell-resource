@@ -364,6 +364,7 @@ class AdminConfigDTO(BaseModel):
     budgetReasons: list[dict] | None = Field(default=None, min_length=1, max_length=30)
     guide: dict | None = None
     departmentResources: dict[str, list[str]] | None = None
+    historyResourcesByDepartment: dict[str, list[str]] | None = None
     roleResources: dict[str, list[str]] | None = None
     healthThresholds: dict[str, float] | None = None
     ytdCutoffMonth: int | None = Field(default=None, ge=1, le=12, strict=True)
@@ -395,6 +396,23 @@ class AdminConfigDTO(BaseModel):
             if len(resources) != len(set(resources)) or set(resources) - set(RESOURCE_TYPES):
                 raise ValueError("历史费用列无效或重复")
         return value
+
+    @field_validator("historyResourcesByDepartment")
+    @classmethod
+    def validate_history_resources_by_department(
+        cls, mapping: dict[str, list[str]] | None,
+    ) -> dict[str, list[str]] | None:
+        if mapping is None:
+            return None
+        normalized = {}
+        for department, resources in mapping.items():
+            key = department.strip().upper()
+            if not key or len(key) > 32 or "|" in key or key in normalized:
+                raise ValueError("历史费用权限的部门无效或重复")
+            if len(resources) != len(set(resources)) or set(resources) - set(RESOURCE_TYPES):
+                raise ValueError("历史资源类型无效或重复")
+            normalized[key] = resources
+        return normalized
 
     @field_validator("departmentResources")
     @classmethod

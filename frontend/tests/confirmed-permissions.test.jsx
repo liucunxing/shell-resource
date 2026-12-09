@@ -73,6 +73,27 @@ it.each(["owner", "lead"])("%s historical display and export obey authorized dep
   expect(X.rawData(state, identity, D, "history").columns.filter((column) => column.key.startsWith("resource_")).map((column) => column.key)).toEqual(["resource_MRD", "resource_SP&A", "resource_ICE Rebate"]);
 });
 
+it.each(["owner", "lead"])("%s history and CSV follow configured grants for both years", (role) => {
+  const state = shared.context.state;
+  state.historyResourcesByDepartment = { MKT: ["Capex"], ICE: [] };
+  const identity = { role, department: ["MKT", "ICE"], sectors: ["PCMO"], ownerId: state.initiatives[0].ownerId };
+  const model = X.rawData(state, identity, D, "history");
+  expect(model.columns.filter(column => column.key.startsWith("resource")).map(column => column.key))
+    .toEqual(["resource_Capex", "resource2026_Capex"]);
+  expect(X.csv(model)).toContain("2025 Capex");
+  expect(X.csv(model)).toContain("2026 YTD Capex");
+  expect(X.csv(model)).not.toContain("2025 MRD");
+  expect(X.csv(model)).toContain("历史投资总额");
+
+  state.scenario = "api";
+  const data = { ...D, dealers: [{ id: "d1", sector: "PCMO", history: {
+    resources2025: { Capex: 1000 }, totalInvestment2025: 4000,
+  } }] };
+  const apiView = X.rawData(state, { ...identity, historyExpenseResources: [] }, data, "history");
+  expect(X.csv(apiView)).not.toContain("2025 Capex");
+  expect(apiView.rows[0].totalInvestment2025).toBe(4);
+});
+
 it("expense exports fail closed for missing affiliation and honor overrides without inventing API fields", () => {
   const state = shared.context.state;
   state.departmentResources = { MKT: ["MRD"], "PCMO|MKT": ["SP&A"] };

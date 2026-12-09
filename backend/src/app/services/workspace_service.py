@@ -11,7 +11,11 @@ from app.core.dealer_identity import dealer_identity
 from app.core.departments import departments
 from app.core.distributor_status import distributor_status
 from app.core.history_policy import configured_investment_exchange_rate, configured_ytd_cutoff
-from app.core.resource_access import default_department_resources
+from app.core.resource_access import (
+    configured_history_resources_by_department,
+    default_department_resources,
+    historical_resource_access,
+)
 from app.core.timestamps import iso_timestamp
 from app.dependencies.workbench_user import WorkbenchUser
 from app.models.do.budget import BudgetDO
@@ -267,6 +271,10 @@ class WorkspaceService:
             "final": None,
             "configRevision": config.revision if config else 0,
         }
+        if self.user.role == "admin":
+            state["historyResourcesByDepartment"] = configured_history_resources_by_department(
+                config.reference if config else None,
+            )
         return {
             "identity": await self._profile_identity(),
             "state": state,
@@ -713,11 +721,18 @@ class WorkspaceService:
 
     async def _profile_identity(self) -> dict:
         permission = await self.repository.get_permission(self.user.email)
+        config = await self.repository.config()
+        expense_access = historical_resource_access(
+            self.user,
+            config.department_resources if config else None,
+            reference=config.reference if config else None,
+        )
         return {
             **self._identity(),
             "userId": str(permission.id) if permission else None,
             "roles": [self.user.role],
             "adminContacts": await self.repository.administrator_contacts(),
+            "historyExpenseResources": expense_access["resources"],
         }
 
     def _identity(self) -> dict:

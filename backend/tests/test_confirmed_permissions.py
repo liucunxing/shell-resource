@@ -4,8 +4,12 @@ from dataclasses import replace
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
+from sqlalchemy import select
 
 from app.dependencies.workbench_user import WorkbenchUser
+from app.models.do.distributor_history import distributor_sellin_resource_history
+from app.models.do.workspace import BudgetChangeLogDO
 from app.schemas.dto.workbench import AdminConfigDTO, InitiativeDraftUpdateDTO, PublishDTO
 from app.services.admin_service import AdminService
 from app.services.workspace_service import WorkspaceService
@@ -96,3 +100,76 @@ async def test_authorized_department_union_controls_expenses_without_expanding_b
     finally:
         await session.close()
         await session.bind.dispose()
+
+
+@pytest.mark.asyncio
+async def test_department_history_permissions_apply_to_both_years_and_refresh_identity():
+    session = await _session()
+    try:
+        history_table = distributor_sellin_resource_history
+        await session.execute(history_table.update().values(
+            mrd_2025=100, btl_2025=200, reb_2025=300, capex_2025=400, c3_2025=500,
+            mrd_2026=10, btl_2026=20, reb_2026=30, capex_2026=40,
+        ))
+        await session.commit()
+        owner = WorkspaceService(session, user("owner", ("MKT", "ICE")))
+        lead = WorkspaceService(session, user("lead", ("MKT", "ICE")))
+        assert (await owner.identity())["historyExpenseResources"] == ["MRD", "SP&A", "ICE Rebate"]
+
+        admin = AdminService(session, user("admin"))
+        grants = {"MKT": ["Capex"], "ICE": []}
+        await admin.update_config(AdminConfigDTO(
+            expected_revision=0, historyResourcesByDepartment=grants,
+        ))
+        assert (await admin.get_workspace(2027))["state"]["historyResourcesByDepartment"] == grants
+        for service in (owner, lead):
+            assert (await service.identity())["historyExpenseResources"] == ["Capex"]
+            workspace = await service.get_workspace(2027)
+            assert workspace["identity"]["historyExpenseResources"] == ["Capex"]
+            assert {row["id"] for row in workspace["data"]["dealers"]} == {"d1", "d2"}
+            for row in workspace["data"]["dealers"]:
+                history = row["history"]
+                assert history["resources2025"] == {"Capex": 400}
+                assert history["resources2026Ytd"] == {"Capex": 40}
+                assert history["totalInvestment2025"] == 1000
+                assert history["totalInvestment2026Ytd"] == 100
+                assert history["yield"] == 0.5
+
+        assert (await admin.identity())["historyExpenseResources"] == ["MRD", "SP&A"]
+        manager = WorkspaceService(session, user("management"))
+        assert (await manager.identity())["historyExpenseResources"] == [
+            "MRD", "SP&A", "ICE Rebate", "Capex",
+        ]
+        ice = WorkspaceService(session, user("lead", ("ICE",)))
+        assert (await ice.identity())["historyExpenseResources"] == []
+        capex = WorkspaceService(session, user("owner", ("CAPEX",)))
+        assert (await capex.identity())["historyExpenseResources"] == ["Capex"]
+
+        log = await session.scalar(select(BudgetChangeLogDO))
+        assert log.operation_type == "CONFIG_UPDATE"
+        assert log.before_data["historyResourcesByDepartment"] == {}
+        assert log.after_data["historyResourcesByDepartment"] == grants
+
+        for editor, revision, mapping, status_code in (
+            (admin, 0, {}, 409),
+            (admin, 1, {"UNREGISTERED": ["Capex"]}, 422),
+            (AdminService(session, lead.user), 1, {}, 403),
+        ):
+            with pytest.raises(HTTPException) as failure:
+                await editor.update_config(AdminConfigDTO(
+                    expected_revision=revision, historyResourcesByDepartment=mapping,
+                ))
+            assert failure.value.status_code == status_code
+        assert (await admin.get_workspace(2027))["state"]["historyResourcesByDepartment"] == grants
+    finally:
+        await session.close()
+        await session.bind.dispose()
+
+
+@pytest.mark.parametrize("mapping", [
+    {"MKT": ["New Planning Type"]}, {"MKT": ["Capex", "Capex"]},
+    {"PCMO|MKT": ["MRD"]}, {"MKT": [], "mkt": []},
+])
+def test_rejects_invalid_department_history_grants(mapping):
+    with pytest.raises(ValidationError):
+        AdminConfigDTO(expected_revision=0, historyResourcesByDepartment=mapping)

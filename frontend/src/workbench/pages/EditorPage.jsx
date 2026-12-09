@@ -1,4 +1,5 @@
 import { organizationLabels } from "../OrganizationLabels";
+import { planningIdentityKey } from "../identity-scope";
 import { wholeMetric } from "../domain/metric-precision";
 import { DealerDetailButton } from "../DealerDetailAccess";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -428,7 +429,7 @@ export function EditorPage() {
         ":" +
         context.initiativeId +
         ":" +
-        JSON.stringify(context.identity) +
+        planningIdentityKey(context.identity) +
         ":" + (active?.workflow?.draftResetRevision ?? 0)
       }
       {...context}

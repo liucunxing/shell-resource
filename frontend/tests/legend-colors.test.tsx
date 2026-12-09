@@ -60,11 +60,12 @@ describe("configured legend colors", () => {
     expect(() => legendColorPayload({ resources: { MRD: "#fff" } })).toThrow();
     expect(resolveResourceColor("MRD", {resources:{MRD:"url(https://bad)"}})).toBe("#003C88");
   });
-  it("exposes only resource and department settings while retaining stored legacy values", () => {
+  it("adds historical permissions beside the two catalogs while retaining stored legacy colors", () => {
     vi.mocked(useWorkbench).mockReturnValue({ state: { legendColors: colors, initiatives: [item] }, view: { initiatives: [item] }, identity: { email: "admin@example.test" }, saveConfig: vi.fn(), previewMode: false } as never);
     const html = renderToStaticMarkup(<AdminLegendColors />);
     expect(html).toContain("资源大类");
     expect(html).toContain("部门");
+    expect(html).toContain("历史费用权限");
     expect(html).not.toContain('>Initiative</button>');
     expect(html).not.toContain("项目甲颜色选择");
     expect(legendColorPayload(colors).initiatives).toEqual(colors.initiatives);

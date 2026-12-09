@@ -13,7 +13,9 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { organizationCatalog } from "../domain/organization-catalog.js";
+import { catalogLabel, organizationCatalog } from "../domain/organization-catalog.js";
+import { HISTORY_RESOURCES } from "../domain/dealer-history";
+import { departmentHistoryResources } from "../domain/history-permissions";
 import { useWorkbench } from "../WorkbenchContext.jsx";
 import {
   VALID_LEGEND_COLOR,
@@ -87,15 +89,65 @@ export function AdminLegendColors() {
   const { state, saveConfig, previewMode, identity } = useWorkbench();
   const savedCatalog = organizationCatalog(state.organizationCatalog);
   const savedColors = state.legendColors || {};
+  const savedHistoryMapping = state.historyResourcesByDepartment || {};
   const [tab, setTab] = useState("resources");
-  return <CatalogEditor key={JSON.stringify([identity?.email, savedCatalog, savedColors])}
+  return <CatalogEditor key={JSON.stringify([identity?.email, savedCatalog, savedColors, savedHistoryMapping])}
     savedCatalog={savedCatalog} savedColors={savedColors} saveConfig={saveConfig} previewMode={previewMode}
-    tab={tab} setTab={setTab} />;
+    savedHistoryMapping={savedHistoryMapping} tab={tab} setTab={setTab} />;
 }
 
-function CatalogEditor({ savedCatalog, savedColors, saveConfig, previewMode, tab, setTab }) {
+function HistoryPermissionsTable({ catalog, showRemoved, mapping, disabled, onChange }) {
+  const departments = catalog.departments.filter(row => showRemoved || row.enabled);
+  const resources = HISTORY_RESOURCES.map(key => ({ key, label: catalogLabel(catalog, "resources", key) }));
+  return (
+    <>
+      <p className="small-text muted">
+        勾选 Owner 和部门负责人可查看的历史费用明细。授权多个部门时，可见大类合并。表中仅列出有历史费用来源的大类。
+      </p>
+      <Table aria-label="部门历史费用权限" className="history-permission-table">
+        <TableHeader>
+          <TableRow>
+            <TableHead>部门</TableHead>
+            {resources.map(resource => (
+              <TableHead key={resource.key} scope="col" sortable={false}>{resource.label}</TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {departments.map(department => {
+            const selected = departmentHistoryResources(mapping, department.key);
+            return (
+              <TableRow key={department.key}>
+                <TableCell sortValue={department.label}>
+                  {department.label}{!department.enabled && <small>（已移除）</small>}
+                </TableCell>
+                {resources.map(resource => (
+                  <TableCell key={resource.key}>
+                    <Checkbox
+                      aria-label={`${department.label} · ${resource.label}`}
+                      checked={selected.includes(resource.key)}
+                      disabled={disabled}
+                      onCheckedChange={value => onChange(department.key, resource.key, value === true)}
+                    />
+                  </TableCell>
+                ))}
+              </TableRow>
+            );
+          })}
+          {!departments.length && (
+            <TableRow><TableCell colSpan={resources.length + 1}>暂无可显示的部门</TableCell></TableRow>
+          )}
+        </TableBody>
+      </Table>
+    </>
+  );
+}
+
+function CatalogEditor({ savedCatalog, savedColors, savedHistoryMapping, saveConfig, previewMode, tab, setTab }) {
   const [catalog, setCatalog] = useState(savedCatalog);
   const [draft, setDraft] = useState(savedColors);
+  const [historyEdits, setHistoryEdits] = useState({});
+  const historyMapping = { ...savedHistoryMapping, ...historyEdits };
   const [showRemoved, setShowRemoved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -110,16 +162,33 @@ function CatalogEditor({ savedCatalog, savedColors, saveConfig, previewMode, tab
     setError("");
     setDraft(old => ({ ...old, [group]: { ...old[group], [key]: color } }));
   };
+  const changeHistoryPermission = (department, resource, checked) => {
+    setError("");
+    setHistoryEdits(({ [department]: edited, ...otherEdits }) => {
+      const saved = departmentHistoryResources(savedHistoryMapping, department);
+      const selected = new Set(edited ?? saved);
+      if (checked) selected.add(resource);
+      else selected.delete(resource);
+      if (saved.length === selected.size && saved.every(key => selected.has(key))) {
+        return otherEdits;
+      }
+      return { ...otherEdits, [department]: HISTORY_RESOURCES.filter(key => selected.has(key)) };
+    });
+  };
   const remove = (group, key) => {
     if (savedCatalog[group].some(row => row.key === key)) changeRow(group, key, { enabled: false });
     else {
       updateRows(group, catalog[group].filter(row => row.key !== key));
       changeColor(group, key, savedColors[group]?.[key] || "");
+      if (group === "departments" && Object.hasOwn(historyEdits, key)) {
+        setHistoryEdits(({ [key]: removed, ...remaining }) => remaining);
+      }
     }
   };
   const catalogChanged = JSON.stringify(catalog) !== JSON.stringify(savedCatalog);
   const colorsChanged = JSON.stringify(draft) !== JSON.stringify(savedColors);
-  const dirty = catalogChanged || colorsChanged;
+  const historyChanged = Object.keys(historyEdits).length > 0;
+  const dirty = catalogChanged || colorsChanged || historyChanged;
   const save = async () => {
     setError("");
     setBusy(true);
@@ -131,6 +200,7 @@ function CatalogEditor({ savedCatalog, savedColors, saveConfig, previewMode, tab
           [group, rows.map(row => ({ ...row, label: row.label.trim() }))]));
       }
       if (colorsChanged) payload.legendColors = legendColorPayload(draft);
+      if (historyChanged) payload.historyResourcesByDepartment = historyMapping;
       if (!(await saveConfig(payload))) setError("配置未保存，请查看操作提示。");
     } catch (failure) {
       setError(failure.message);
@@ -149,6 +219,7 @@ function CatalogEditor({ savedCatalog, savedColors, saveConfig, previewMode, tab
           <TabsList aria-label="业务字典类别">
             {Object.entries(groups).map(([group, title]) =>
               <TabsTrigger key={group} value={group}>{title}</TabsTrigger>)}
+            <TabsTrigger value="history-permissions">历史费用权限</TabsTrigger>
           </TabsList>
           <Label><Checkbox checked={showRemoved} onCheckedChange={value => setShowRemoved(value === true)} />显示已移除项</Label>
         </div>
@@ -207,11 +278,15 @@ function CatalogEditor({ savedCatalog, savedColors, saveConfig, previewMode, tab
               onAdd={entry => updateRows(group, [...catalog[group], entry])} />
           </TabsContent>
         ))}
+        <TabsContent value="history-permissions">
+          <HistoryPermissionsTable catalog={catalog} showRemoved={showRemoved} mapping={historyMapping}
+            disabled={disabled} onChange={changeHistoryPermission} />
+        </TabsContent>
       </Tabs>
       {error && <p role="alert" className="legend-color-error">{error}</p>}
       <div className="actions studio-admin-save">
         <Button variant="outline" disabled={disabled || !dirty} onClick={() => {
-          setCatalog(savedCatalog); setDraft(savedColors); setError("");
+          setCatalog(savedCatalog); setDraft(savedColors); setHistoryEdits({}); setError("");
         }}>取消修改</Button>
         <Button disabled={disabled || !dirty} onClick={save}>{busy ? "保存中…" : "保存配置"}</Button>
       </div>

@@ -85,6 +85,7 @@ class ReferenceService:
             user,
             config.department_resources if config else None,
             config.role_resources if config else None,
+            reference=reference,
         )
         visible = set(access["resources"])
         for row in rows:

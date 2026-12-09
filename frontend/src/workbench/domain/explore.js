@@ -1,7 +1,7 @@
 import { isHistoricalOutput, wholeMetric } from "./metric-precision";
 import { catalogLabel } from "./organization-catalog";
 import E from "./engine.js";
-import { departmentExpenseFields, departmentExpenseLimit } from "./history-permissions";
+import { departmentExpenseFields, departmentHistoryResources } from "./history-permissions";
 import { SECTORS } from "./sectors.js";
 ("use strict");
 const esc = (v) =>
@@ -274,7 +274,9 @@ function rawData(state, identity, data, tab) {
         expenseScope = "按授权业务线";
       }
     } else if (["owner", "lead"].includes(identity.role)) {
-      configured = E.departments(identity.department).flatMap(departmentExpenseLimit);
+      configured = E.departments(identity.department).flatMap(department =>
+        departmentHistoryResources(state.historyResourcesByDepartment || {}, department),
+      );
       expenseScope = "按授权部门";
     } else if (admin && SECTORS.includes(identity.affiliation_sector)
       && identity.affiliation_department) {
@@ -282,6 +284,7 @@ function rawData(state, identity, data, tab) {
       configured = identity.history_resources == null ? limit : limit.filter(field => identity.history_resources.includes(field));
       expenseScope = identity.affiliation_sector + " / " + catalogLabel(state.organizationCatalog, "departments", identity.affiliation_department);
     }
+    if (Array.isArray(identity.historyExpenseResources)) configured = identity.historyExpenseResources;
     // API responses are already filtered. Never recreate an absent protected column.
     const resources = resourceTypes.filter(resource => configured.includes(resource)
       && (state.scenario !== "api" || data.dealers.some(dealer =>

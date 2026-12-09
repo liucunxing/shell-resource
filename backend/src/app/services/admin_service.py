@@ -9,7 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.departments import departments
 from app.core.history_policy import configured_investment_exchange_rate, configured_ytd_cutoff
-from app.core.resource_access import SECTORS, canonical_resource_key
+from app.core.resource_access import (
+    SECTORS,
+    canonical_resource_key,
+    configured_history_resources_by_department,
+)
 from app.dependencies.workbench_user import WorkbenchUser
 from app.models.do.base import BaseDO
 from app.models.do.budget import BudgetDO
@@ -760,6 +764,8 @@ class AdminService(WorkspaceService):
                     raise HTTPException(422, "编码或名称与已移除的目录项重复") from exc
                 config.reference = {**config.reference, "organizationCatalog": catalog.model_dump()}
             previous_resource_mapping = config.department_resources
+            previous_history_mapping = configured_history_resources_by_department(config.reference)
+            history_mapping = previous_history_mapping
             previous_ytd_month = configured_ytd_cutoff(config.reference)
             previous_rate = configured_investment_exchange_rate(config.reference)
             previous_colors = config.reference.get("displaySettings", {}).get("legendColors", {})
@@ -790,6 +796,14 @@ class AdminService(WorkspaceService):
                             and not catalog.allows("departments", department)):
                         raise HTTPException(422, "历史费用配置的部门不存在或已移除")
                 config.department_resources = payload.departmentResources
+            if payload.historyResourcesByDepartment is not None:
+                department_keys = {entry.key for entry in catalog.departments}
+                if set(payload.historyResourcesByDepartment) - department_keys:
+                    raise HTTPException(422, "历史费用权限的部门不存在")
+                history_mapping = payload.historyResourcesByDepartment
+                config.reference = {
+                    **config.reference, "historyResourcesByDepartment": history_mapping,
+                }
             if payload.roleResources is not None:
                 config.role_resources = payload.roleResources
             if payload.healthThresholds is not None:
@@ -815,6 +829,7 @@ class AdminService(WorkspaceService):
                 "budgetReasons": config.budget_reasons,
                 "budgetReasonVersion": config.budget_reason_version,
                 "departmentResources": config.department_resources,
+                "historyResourcesByDepartment": history_mapping,
                 "roleResources": config.role_resources,
                 "healthThresholds": config.health_thresholds,
                 "ytdCutoffMonth": configured_ytd_cutoff(config.reference),
@@ -840,6 +855,10 @@ class AdminService(WorkspaceService):
                 before["departmentResources"] = previous_resource_mapping
                 after["departmentResources"] = config.department_resources
                 notes.append("更新历史资源列权限")
+            if payload.historyResourcesByDepartment is not None:
+                before["historyResourcesByDepartment"] = previous_history_mapping
+                after["historyResourcesByDepartment"] = history_mapping
+                notes.append("更新部门历史费用权限")
             if payload.ytdCutoffMonth is not None:
                 before["ytdCutoffMonth"] = previous_ytd_month
                 after["ytdCutoffMonth"] = payload.ytdCutoffMonth

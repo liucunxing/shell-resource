@@ -40,3 +40,10 @@
   display: grid;
   gap: 5px;
 }
+.history-permission-table :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.history-permission-table :is(th, td):not(:first-child) {
+  text-align: center;
+}

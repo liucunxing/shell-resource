@@ -1,4 +1,4 @@
-import { identityScopeKey, invalidateAuthorizedReads } from "./identity-scope";
+import { identityScopeKey, invalidateAuthorizedReads, planningIdentityKey } from "./identity-scope";
 import { navigationFor } from "./navigation";
 import { keepUnchanged, watchLiveRead } from "./live-read";
 import { OrganizationProvider } from "./OrganizationLabels";
@@ -420,10 +420,20 @@ export function WorkbenchProvider({ children }) {
     return watchLiveRead(async active => {
       const incoming = await api.currentIdentity();
       if (!active() || epoch !== sessionEpoch.current) return;
-      if (identityScopeKey(incoming) !== identityScopeKey(identity)) {
-        clearApiWorkspace();
-        await refresh({ preservePage: true });
+      if (identityScopeKey(incoming) === identityScopeKey(identity)) return;
+      const planningScope = { includeHistoryExpenses: false };
+      if (identityScopeKey(incoming, planningScope) === identityScopeKey(identity, planningScope)) {
+        // History grants change the dealer projection independently of local allocations.
+        const fresh = normalizeWorkspace(await api.workspace());
+        if (!active() || epoch !== sessionEpoch.current ||
+          identityScopeKey(fresh.identity) !== identityScopeKey(incoming)) return;
+        replaceState({ ...stateRef.current, reference: fresh.state.reference });
+        setData(old => ({ ...old, dealers: fresh.data.dealers, historySnapshot: fresh.data.historySnapshot }));
+        setIdentityState(old => ({ ...old, historyExpenseResources: fresh.identity.historyExpenseResources }));
+        return;
       }
+      clearApiWorkspace();
+      await refresh({ preservePage: true });
     }, { onError: error => {
       if (epoch === sessionEpoch.current && [401, 403, 404].includes(error.status)) {
         clearApiWorkspace();
@@ -462,7 +472,7 @@ export function WorkbenchProvider({ children }) {
       if (!active() || epoch !== sessionEpoch.current || before !== stateRef.current || !idle()) return;
       if (incoming.identity?.email !== identity.email ||
           Boolean(incoming.identity?.preview?.readOnly) !== Boolean(identity.preview?.readOnly)) return;
-      if (keepUnchanged(identity, incoming.identity) !== identity) {
+      if (planningIdentityKey(incoming.identity) !== planningIdentityKey(identity)) {
         await refresh();
         return;
       }
@@ -797,7 +807,7 @@ export function WorkbenchProvider({ children }) {
     }
   };
   const saveConfig = async (value) => {
-    if (demoMode && (value.organizationCatalog || value.legendColors)) {
+    if (demoMode && (value.organizationCatalog || value.legendColors || value.historyResourcesByDepartment)) {
       if (identity?.role !== "admin") return false;
       return mutate(next => {
         Object.assign(next, value);
