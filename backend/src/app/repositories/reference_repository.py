@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-from sqlalchemy import Numeric, RowMapping, Text, func, literal, select
+from sqlalchemy import Numeric, RowMapping, Text, func, literal, select, text
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
@@ -11,6 +11,17 @@ from app.models.do.distributor_history import distributor_sellin_resource_histor
 class ReferenceRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+
+    async def list_product_history(self, sector: str) -> Sequence[RowMapping]:
+        statement = text("""
+            SELECT sector, distributor_code, sd, rsm, oil_level, dpf1,
+                   sum(volume_2025) AS volume_2025, sum(c3_2025) AS c3_2025,
+                   sum(volume_2026) AS volume_2026, sum(c3_2026) AS c3_2026
+            FROM data.distributor_dpf1_level_sellin_history
+            WHERE sector = :sector
+            GROUP BY sector, distributor_code, sd, rsm, oil_level, dpf1
+        """)
+        return (await self.session.execute(statement, {"sector": sector})).mappings().all()
 
     async def list_dealers(
         self,

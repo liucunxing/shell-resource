@@ -6,12 +6,15 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
+from app.core.dealer_identity import dealer_identity
+from app.core.distributor_status import distributor_status
 from app.core.responses import ApiResponse, success
 from app.db.session import get_db_session
 from app.dependencies.storage import get_workbench_blob_storage
 from app.dependencies.workbench_preview import get_effective_workbench_user
 from app.dependencies.workbench_user import WorkbenchUser
 from app.repositories.budget_repository import BudgetDistributorRepository, BudgetRepository
+from app.repositories.reference_repository import ReferenceRepository
 from app.schemas.dto.workbench import (
     AdminBudgetDeleteDTO,
     AdminBudgetEditDTO,
@@ -119,6 +122,46 @@ async def get_initiative_draft(
     user: Annotated[WorkbenchUser, Depends(get_effective_workbench_user)],
 ) -> ApiResponse[dict]:
     return success(await _workspace_service(session, user).get_draft(budget_id))
+
+
+@router.get(
+    "/initiatives/{budget_id}/product-history",
+    response_model=ApiResponse[list[dict]],
+    summary="获取当前项目业务线的产品层级历史数据",
+)
+async def get_product_history(
+    budget_id: int,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    user: Annotated[WorkbenchUser, Depends(get_effective_workbench_user)],
+) -> ApiResponse[list[dict]]:
+    budget = await _workspace_service(session, user)._scoped_budget(budget_id, writable=False)
+    if user.dealer_sectors is not None and budget.sector not in user.dealer_sectors:
+        raise HTTPException(status_code=403, detail="当前角色无权查看该业务线经销商数据")
+    if budget.sector not in {"PCMO", "CRTO", "B2B"}:
+        return success([])
+    repository = ReferenceRepository(session)
+    directory = await repository.list_directory(sectors=(budget.sector,))
+    identities: dict[str, str] = {}
+    for dealer in directory:
+        if distributor_status(dealer["distributor_status"]) != "active":
+            continue
+        code = str(dealer["distributor_code"])
+        identity = dealer_identity(dealer)
+        if code in identities and identities[code] != identity:
+            raise HTTPException(409, "经销商编码存在多个业务身份，无法安全计算产品层级占比")
+        identities[code] = identity
+    rows = await repository.list_product_history(budget.sector)
+    result = []
+    for row in rows:
+        item = dict(row)
+        matched_identity = identities.get(str(item["distributor_code"]))
+        if matched_identity is None:
+            continue
+        item["dealerId"] = matched_identity
+        for field in ("volume_2025", "c3_2025", "volume_2026", "c3_2026"):
+            item[field] = float(item[field]) if item[field] is not None else None
+        result.append(item)
+    return success(result)
 
 
 @router.put(

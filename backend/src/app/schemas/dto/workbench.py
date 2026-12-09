@@ -223,6 +223,8 @@ class InitiativeTrialStateDTO(BaseModel):
     period: Literal["2025", "2026Ytd"]
     baselineRows: list[DraftRowDTO]
     allocationFingerprint: str = Field(max_length=1048576)
+    dimension: Literal["total", "oil_level", "dpf1"] = "total"
+    dimensionValues: list[str] = Field(default_factory=list, max_length=500)
 
 
 class InitiativeEditorStateDTO(BaseModel):
