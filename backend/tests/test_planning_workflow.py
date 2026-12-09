@@ -195,18 +195,28 @@ async def test_all_submit_confirm_withdraw_unlocks_all_and_reconfirm():
         for budget in budgets:
             draft = await service(session, user(budget.owner_email)).get_draft(budget.id)
             assert draft["workflow"]["submitted"] and draft["workflow"]["editable"]
-        await service(session, user()).save_draft(
+        owner = service(session, user())
+        saved = await owner.save_draft(
             budgets[0].id, InitiativeDraftUpdateDTO(
-                expected_revision=budgets[0].revision, rows=[{"dealerId": "d1", "amount": 100}]
+                expected_revision=budgets[0].revision, rows=[{"dealerId": "d2", "amount": 100}]
             ),
         )
+        current = await owner.get_draft(budgets[0].id)
+        assert [row["dealerId"] for row in current["rows"]] == ["d2"]
         result = await PlanningService(session, user("lead@example.com", "lead")).department(
             "202701", "PCMO", "MKT"
         )
         assert result["submitted"] == 1 and not result["canConfirm"]
         assert result["items"][1]["workflow"]["submitted"]
-        await submit(session, budgets[0])
+        await owner.publish(budgets[0].id, PublishDTO(expected_revision=saved["revision"]))
+        hidden = await management.get_workspace(2027)
+        assert all(item["rows"] == [] for item in hidden["state"]["initiatives"])
         assert (await act(session, "confirm"))["confirmed"] == 2
+        visible = await management.get_workspace(2027)
+        updated = next(
+            item for item in visible["state"]["initiatives"] if item["id"] == str(budgets[0].id)
+        )
+        assert [row["dealerId"] for row in updated["rows"]] == ["d2"]
     finally:
         await session.close()
 

@@ -3,7 +3,6 @@ import { HistoryPeriodTabs } from "./HistoryPeriodTabs";
 import { hasRsm, scopeHasRsm } from "../domain/organization-display";
 import { wholeMetric } from "../domain/metric-precision";
 import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs";
-import { Alert, AlertDescription } from "../../components/ui/alert";
 import { MetricHelp } from "./MetricHelp";
 import {
   TableCell,
@@ -15,7 +14,7 @@ import {
 } from "../../components/ui/table";
 import { Card } from "../../components/ui/card";
 import { Button } from "../../components/ui/button";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import {
   compareVersionGroups,
   groupSummary,
@@ -23,8 +22,6 @@ import {
   portfolioRows,
   versionFluctuation,
 } from "../domain/portfolio-analytics.js";
-import { submittedVersionItems } from "../domain/version-baseline.js";
-import * as api from "../api.js";
 import { V20OrganizationSummary } from "./V20OrganizationSummary.jsx";
 import { ResourceDetailDrawer } from "./ResourceDetailDrawer";
 
@@ -169,9 +166,6 @@ export function SdAnalysis({
   showOwner = false,
   threshold = 3,
   redThreshold = 10,
-  sourceVersionId = "",
-  sourceRevision,
-  comparisonIdentity = "",
   ytdCutoffMonth = 10,
   budgetReasons = [],
 }) {
@@ -182,9 +176,7 @@ export function SdAnalysis({
         (item) => item.workflow?.submitted ?? item.allocationVisible !== false,
       )
     : allItems;
-  // The editor's scope cards use the current active directory and current rows.
-  // Resolve the current organization the same way; source snapshots retain their
-  // own attribution for the optional comparison column.
+  // Match the editor's organization groups to the current Active directory.
   const activeByIdentity = new Map(masterDealers.map((dealer) => [`${dealer.sector}:${dealer.id}`, dealer]));
   const baseItems = isEditor ? visibleItems.map((item) => ({
     ...item,
@@ -203,54 +195,15 @@ export function SdAnalysis({
   const items = groupBy === "rsm" ? baseItems.filter((item) => hasRsm(item.sector)) : baseItems;
   const [highlight, setHighlight] = useState("");
   const [detail, setDetail] = useState(null);
-  const [source, setSource] = useState(null),
-    [sourceDealers, setSourceDealers] = useState([]),
-    [sourceError, setSourceError] = useState("");
-  useEffect(() => {
-    setSource(null);
-    setSourceDealers([]);
-    setSourceError("");
-    if (!sourceVersionId) return;
-  }, [sourceVersionId, comparisonIdentity]);
-  useEffect(() => {
-    if (!sourceVersionId) return;
-    let active = true;
-    api
-      .workspace(sourceVersionId)
-      .then((workspace) => {
-        if (active) {
-          setSourceError("");
-          setSource(submittedVersionItems(workspace));
-          setSourceDealers(workspace.data?.dealers || []);
-        }
-      })
-      .catch((failure) => {
-        if (active) setSourceError(failure.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, [sourceVersionId, comparisonIdentity, sourceRevision]);
-  const comparisonDealers = [
-    ...new Map(
-      [...sourceDealers, ...dealers].map((dealer) => [
-        `${dealer.sector}:${dealer.id}`,
-        dealer,
-      ]),
-    ).values(),
-  ];
   const sectors = new Set(items.map((item) => item.sector));
   const scopeDealers = dealers.filter((dealer) => sectors.has(dealer.sector));
-  const grouped = sdGroupsWithComparison(
-    items,
-    groupBy === "rsm" && source ? source.filter((item) => hasRsm(item.sector)) : source,
-    comparisonDealers,
+  const grouped = groupSummary(
+    portfolioRows(items, dealers, basis, period),
+    masterDealers.filter((dealer) => sectors.has(dealer.sector)),
     groupBy,
-    basis,
     period,
-    groupBy === "rsm" ? masterDealers.filter((dealer) => hasRsm(dealer.sector)) : masterDealers,
-    { includeSourceOnly: false },
-  );
+    { includeMasterGroups: true },
+  ).sort((a, b) => String(a.key).localeCompare(String(b.key), "zh", { numeric: true }));
   const { groups, totals } = sdPresentationGroups(grouped);
   const facts = initiativeOrganizationFacts(
     items,
@@ -337,13 +290,6 @@ export function SdAnalysis({
         </Tabs>
 
       </div>
-      {sourceError && (
-        <Alert variant="destructive" className="note-box warn" role="alert">
-          <AlertDescription>
-            来源快照读取失败：{sourceError}；详情中的来源版本信息不可用。
-          </AlertDescription>
-        </Alert>
-      )}
       {!isEditor && (
         <div
           className="v19-sd-facts"
@@ -442,7 +388,6 @@ export function SdAnalysis({
         basis={basis}
         threshold={threshold}
         redThreshold={redThreshold}
-        sourceVersionId={sourceVersionId}
         highlight={highlight}
         rowId={(key) => id + "-" + encodeURIComponent("summary-" + key)}
         onOpen={(key) =>
@@ -589,7 +534,6 @@ export function SdAnalysis({
           detail={detail}
           items={items}
           dealers={dealers}
-          sourceItems={source}
           ytdCutoffMonth={ytdCutoffMonth}
           budgetReasons={budgetReasons}
           onClose={() => setDetail(null)}

@@ -22,7 +22,7 @@ describe("Portal navigation boundaries", () => {
   it("shows only the customer V17 owner navigation in both entry modes", () => {
     const portal = renderToStaticMarkup(<WorkbenchApp />);
     expect(portal).toContain("我的 Initiative");
-    expect(portal).toContain("草稿与提交");
+    expect(portal).toContain("方案提交");
     expect(portal).not.toContain("小One问数Agent");
     expect(portal).not.toContain("原始数据");
     shared.portalMode = false;

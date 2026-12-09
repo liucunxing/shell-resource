@@ -67,10 +67,10 @@ it("highlights the review card until the budget is acknowledged", () => {
   const card = () => elements(render()).find(node => node.props.className === "panel v20-reserve-review");
   expect(card().props["data-review-required"]).toBe("true");
   expect(elements(card()).some(node => node.type === "p")).toBe(false);
-  const checkbox = elements(card()).find(node => node.props["aria-label"] === "已核对本版预算与预留，明确本次分配范围");
+  const checkbox = elements(card()).find(node => node.props["aria-label"] === "已核对项目预算与预留，明确本次分配范围");
   checkbox.props.onCheckedChange(true);
   expect(card().props["data-review-required"]).toBeUndefined();
-  expect(elements(card()).find(node => node.props["aria-label"] === "已核对本版预算与预留，明确本次分配范围").props.checked).toBe(true);
+  expect(elements(card()).find(node => node.props["aria-label"] === "已核对项目预算与预留，明确本次分配范围").props.checked).toBe(true);
 });
 
 it.each([["PCMO", true], ["CRTO", false], ["B2B", false], ["OEM", false]])("shows RSM controls only for PCMO (%s)", (sector, expected) => {
@@ -187,10 +187,10 @@ it("previews a full plan and writes only on confirmation", async () => {
 it.each([1, 2, 3])("shows manual save only in step 3 (current step %s)", step => {
   item().editorState.step = step;
   const tree = render();
-  expect(Boolean(button(tree, "保存草稿"))).toBe(step === 3);
+  expect(Boolean(button(tree, "保存"))).toBe(step === 3);
   expect(Boolean(button(tree, "下一步 →"))).toBe(step < 3);
   if (step === 3)
-    expect(elements(tree).some(node => node.props.children === "提交到 202701 →")).toBe(true);
+    expect(elements(tree).some(node => node.props.children === "提交方案 →")).toBe(true);
 });
 
 it("next saves the intended step and review before advancing, and stays put while pending", async () => {
@@ -245,7 +245,7 @@ it("read-only step navigation never writes a draft", async () => {
   await steps(render()).props.onValueChange("3");
   const tree = render();
   expect(steps(tree).props.value).toBe("3");
-  expect(button(tree, "保存草稿")).toBeUndefined();
+  expect(button(tree, "保存")).toBeUndefined();
   expect(harness.context.saveDraft).not.toHaveBeenCalled();
   expect(harness.context.mutate).not.toHaveBeenCalled();
 });
@@ -325,7 +325,7 @@ it("keeps exactly the 300 selected identities across all allocation pages, save 
     if (page < 14) button(allocation(), "下一页").props.onClick();
   }
   expect(displayed).toEqual(selected);
-  await button(render(), "保存草稿").props.onClick();
+  await button(render(), "保存").props.onClick();
   expect(item().rows.map(r => r.dealerId)).toEqual(selected);
   const remove = elements(allocation()).find(n => n.props.className === "v19-allocation-remove");
   remove.props.onClick();

@@ -275,11 +275,12 @@ export function WorkbenchProvider({ children }) {
     setStorageWarning("");
     try {
       let response;
+      const savedAdminVersion = options.location?.page?.startsWith("admin-") && options.location.version;
       try {
-        response = options.location?.version ? await api.workspace(options.location.version) : await api.workspace();
+        response = await api.workspace(options.current ? "" : savedAdminVersion || undefined);
       } catch (error) {
-        if (!options.location?.version || ![403, 404].includes(error.status)) throw error;
-        response = await api.workspace();
+        if (!savedAdminVersion || ![403, 404].includes(error.status)) throw error;
+        response = await api.workspace("");
       }
       const workspace = normalizeWorkspace(response);
       if (epoch !== sessionEpoch.current) return false;
@@ -458,6 +459,13 @@ export function WorkbenchProvider({ children }) {
       const versions = await api.planningVersions();
       if (!active() || epoch !== sessionEpoch.current || before !== stateRef.current || !idle()) return;
       const latest = versions.find(version => version.id === versionId);
+      if (identity.role !== "admin") {
+        const current = versions.find(version => version.open) || versions[0];
+        if (current?.id !== versionId) {
+          if (!dirtyIds.size) await refresh({ current: true, preservePage: page !== "editor" });
+          return;
+        }
+      }
       if (latest && latest.revision === before.planningVersion?.revision) {
         if (keepUnchanged(before.planningVersions, versions) !== before.planningVersions)
           replaceState({ ...before, planningVersions: versions });
@@ -505,7 +513,7 @@ export function WorkbenchProvider({ children }) {
         const withoutCleared = ids => new Set([...ids].filter(id => !clearedIds.has(id)));
         setDirtyIds(withoutCleared);
         setSavedForSyncIds(withoutCleared);
-        if ([...clearedIds].some(id => dirtyIds.has(id))) notify("管理员已清空本版草稿，已载入重置后的项目。");
+        if ([...clearedIds].some(id => dirtyIds.has(id))) notify("管理员已重置项目分配，已重新载入当前数据。");
       }
       if (keepUnchanged(before, next) !== before) {
         replaceState(next);
@@ -620,15 +628,15 @@ export function WorkbenchProvider({ children }) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(stateRef.current));
         replaceState(structuredClone(stateRef.current));
         setSavedForSyncIds((old) => new Set([...old, String(id)]));
-        notify("草稿已保存。");
+        notify("已保存。");
         return true;
       }
       const latest = useLatestRevision ? await api.getDraft(id) : null;
       if (epoch !== sessionEpoch.current) return false;
       if (latest) {
-        if (wasDraftCleared(current, latest)) throw new Error("管理员已清空本版草稿，请重新核对分配后导入。");
+        if (wasDraftCleared(current, latest)) throw new Error("管理员已重置项目分配，请重新核对后导入。");
         if (latest.revision !== serverRevisions[id]) {
-          throw new Error("服务器上的草稿已变化，请刷新核对后重新导入方案。");
+          throw new Error("服务器上的项目分配已更新，请刷新核对后重新导入方案。");
         }
       }
       const result = await api.saveDraft(
@@ -641,7 +649,7 @@ export function WorkbenchProvider({ children }) {
       const unchanged = acceptSavedDraft(id, saved, requested);
       if (unchanged)
         setSavedForSyncIds((old) => new Set([...old, String(id)]));
-      notify("草稿已保存。");
+      notify("已保存。");
       return true;
     } catch (error) {
       if (epoch !== sessionEpoch.current) return false;
@@ -652,8 +660,8 @@ export function WorkbenchProvider({ children }) {
       });
       notify(
         error.status === 409
-          ? `${error.message || "草稿或版本状态已变化"} 当前编辑仍保留，请刷新后处理。`
-          : error.message || "草稿保存失败，请重试。",
+          ? `${error.message || "项目数据或提交状态已变化"} 当前编辑仍保留，请刷新后处理。`
+          : error.message || "保存失败，请重试。",
         true,
       );
       return false;
@@ -742,7 +750,7 @@ export function WorkbenchProvider({ children }) {
       if (epoch !== sessionEpoch.current) return false;
       notify(
         error.status === 409
-          ? `${error.message || "草稿或版本状态已变化"} 当前编辑仍保留，请刷新后处理。`
+          ? `${error.message || "项目数据或提交状态已变化"} 当前编辑仍保留，请刷新后处理。`
           : error.message || "同步失败，请重试。",
         true,
       );
@@ -917,7 +925,7 @@ export function WorkbenchProvider({ children }) {
         if (id) return false;
         setInitiativeId("");
         setPage("home");
-        notify("当前版本没有可查看的 Initiative。");
+        notify("当前没有可查看的 Initiative。");
         setMobileNav(false);
         return true;
       }

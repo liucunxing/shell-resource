@@ -1220,7 +1220,7 @@ export function V19Destination({
                       </Button>
                     </TableCell>
                     <TableCell>
-                      {i.workflow?.submitted ? "已提交" : "草稿"}
+                      {i.workflow?.submitted ? "已提交" : "待提交"}
                     </TableCell>
                   </TableRow>
                 );

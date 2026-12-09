@@ -20,7 +20,9 @@ beforeEach(() => {
 it("management overview follows the customer V19 readonly board", () => {
   const html = renderToStaticMarkup(<ManagementPage />);
   expect(html).toContain("全局投资看板");
-  expect(html).toContain("只读，基于部门已确认方案");
+  expect(html).toContain("汇总各部门已提交的投资数据");
+  expect(html).not.toContain('aria-label="规划版本"');
+  expect(html).not.toContain("版本变化");
   expect(html).toContain("总盘 · 资源大类");
   expect(html).toContain("集中度");
   expect(html).toContain("叠加到经销商");
@@ -33,7 +35,7 @@ it("management overview follows the customer V19 readonly board", () => {
   expect(html).not.toContain("当前工作稿（含未同步调整）");
   expect(html).not.toContain("查看 / 调整");
   const editor = renderToStaticMarkup(<EditorPage />);
-  expect(editor).not.toContain(">保存草稿<");
+  expect(editor).not.toContain(">保存<");
   expect(editor).not.toContain(">提交当前方案<");
   expect(editor).not.toContain("可继续修改");
 });
@@ -48,6 +50,8 @@ it.each(["owner", "lead"])("keeps dealer details only in the Owner portfolio (%s
   const html = renderToStaticMarkup(<DepartmentPage />);
   expect(html.includes("经销商明细")).toBe(role === "owner");
   expect(html.includes("叠加到经销商")).toBe(role === "lead");
+  expect(html).not.toContain('aria-label="规划版本"');
+  expect(html).not.toContain("版本变化");
 });
 
 it("management sees all four expense columns for an explicitly authorized Sector", () => {

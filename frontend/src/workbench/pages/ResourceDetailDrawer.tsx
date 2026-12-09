@@ -132,7 +132,6 @@ type Props = {
   detail: ResourceDetail;
   items: DetailInitiative[];
   dealers: HistoryDealer[];
-  sourceItems?: DetailInitiative[] | null;
   ytdCutoffMonth?: number | null;
   budgetReasons?: { id: string; label: string }[];
   onClose: () => void;

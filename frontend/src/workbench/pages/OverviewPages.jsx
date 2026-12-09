@@ -35,9 +35,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { useWorkbench } from "../WorkbenchContext.jsx";
 import E from "../domain/engine.js";
-import { PlanningVersionBar as VersionBar } from "./PlanningVersionBar.jsx";
 import { PlanningSummaryAmount } from "./PlanningSummaryAmount";
-import { VersionComparison } from "./VersionComparison.jsx";
 import { SdAnalysis } from "./SdAnalysis.jsx";
 import { V19ExecutiveHealth } from "./V19ExecutiveHealth.jsx";
 import { V19DealerDetails } from "./V19DealerDetails.jsx";
@@ -71,8 +69,17 @@ function Status({ status }) {
       variant="secondary"
       className={`resource-status ${submitted ? "done" : "editing"}`}
     >
-      {submitted ? "已提交" : "草稿"}
+      {submitted ? "已提交" : "待提交"}
     </Badge>
+  );
+}
+
+export function InvestmentScopeBar({ scope, children }) {
+  return (
+    <div className="studio-version-bar">
+      {scope && <span className="v19-version-scope">{scope}</span>}
+      <div className="v19-version-actions">{children}</div>
+    </div>
   );
 }
 
@@ -88,13 +95,13 @@ export function HomePage() {
   return (
     <div className="v19-home">
       <PageHead eyebrow="MY INITIATIVES" title="预算分到哪里，还有多少没分？" />
-      <VersionBar
+      <InvestmentScopeBar
         scope={`${[...new Set(items.map((i) => i.sector))].join(" / ") || identity.sector || "—"} · ${[...new Set(items.map((i) => departmentName(i.department)))].join(" / ") || "—"}`}
       >
         <Button onClick={() => navigate("portfolio")}>
           查看我的投入组合 →
         </Button>
-      </VersionBar>
+      </InvestmentScopeBar>
       <div className="v19-home-metrics">
         {[
           [
@@ -148,7 +155,7 @@ export function HomePage() {
                 : item.workflow?.requiresResubmission
                   ? ["待重新提交", "resubmit"]
                   : (item.workflow ? item.workflow.hasSavedDraft : totals.allocated || totals.otherBudget)
-                    ? ["草稿", "draft"]
+                    ? ["已保存", "draft"]
                     : ["未开始", "not-started"];
             return (
               <Card
@@ -237,13 +244,11 @@ export function SubmissionPage() {
   );
   return (
     <TooltipProvider delayDuration={150}>
-      <PageHead eyebrow="DRAFT & SUBMISSION" title="当前版本的草稿与提交" />
-      <VersionBar fixed />
+      <PageHead eyebrow="INITIATIVE SUBMISSION" title="方案提交" />
       <Card className="panel studio-submission-panel">
         <div className="panel-header">
           <div>
             <h2>
-              {state.planningVersion?.id || "当前工作区"} ·{" "}
               {identity?.displayName || identity?.label || "当前 Owner"}
             </h2>
           </div>
@@ -263,7 +268,7 @@ export function SubmissionPage() {
               }
             }}
           >
-            提交本版所有已配平项目
+            提交所有已配平项目
           </Button>
         </div>
         {reviewError && <p role="alert">{reviewError}</p>}
@@ -272,7 +277,7 @@ export function SubmissionPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Initiative</TableHead>
-                <TableHead className="num">本版预算（元）</TableHead>
+                <TableHead className="num">项目预算（元）</TableHead>
                 <TableHead className="num">已分配（元）</TableHead>
                 <TableHead className="num">预留（元）</TableHead>
                 <TableHead className="num">待分配（元）</TableHead>
@@ -379,7 +384,6 @@ function PortfolioDashboard({ mode }) {
         ["overview", "总览"],
         ["health", "集中度"],
         ["stack", "叠加到经销商"],
-        ["versions", "版本变化"],
       ]
     : [
         ["overview", "总览"],
@@ -387,7 +391,6 @@ function PortfolioDashboard({ mode }) {
         ["destination", "投资去向"],
         ["sd", scopeHasRsm(scoped) ? "按 SD/RSM 看" : "按 SD 看"],
         ...(mode === "owner" ? [["dealers", "经销商明细"]] : [["stack", "叠加到经销商"]]),
-        ...(mode === "department" ? [["versions", "版本变化"]] : []),
       ];
   const [tab, setTab] = useState("overview");
   const title = executive
@@ -409,14 +412,13 @@ function PortfolioDashboard({ mode }) {
           title={title}
           description={
             executive
-              ? "只读，基于部门已确认方案"
+              ? "汇总各部门已提交的投资数据"
               : mode === "owner"
-                ? "本人工作草稿 · 包含未提交的修改"
+                ? "按本人 Initiative 汇总当前投资与产出"
                 : "本部门已提交方案 · 按 Initiative 汇总投资与产出"
           }
         />
-        <VersionBar
-          fixed={mode === "owner"}
+        <InvestmentScopeBar
           scope={
             executive
               ? undefined
@@ -448,7 +450,7 @@ function PortfolioDashboard({ mode }) {
               </NativeSelect>
             </Label>
           )}
-        </VersionBar>
+        </InvestmentScopeBar>
       </div>
       <Tabs value={tab} onValueChange={setTab} className="v19-portfolio-tabs">
         <TabsList className="v19-portfolio-tabbar" aria-label="投入组合模块">
@@ -514,9 +516,6 @@ function PortfolioDashboard({ mode }) {
             showOwner={mode === "department"}
             threshold={state.healthThresholds?.concentrationYellow ?? 5}
             redThreshold={state.healthThresholds?.concentrationRed ?? 10}
-            sourceVersionId={state.planningVersion?.sourceVersionId}
-            sourceRevision={state.planningVersions?.find(version => version.id === state.planningVersion?.sourceVersionId)?.revision}
-            comparisonIdentity={identity?.email}
           />
         </TabsContent>
         {mode === "owner" && <TabsContent value="dealers">
@@ -529,9 +528,6 @@ function PortfolioDashboard({ mode }) {
             executive={executive}
           />
         </TabsContent>}
-        <TabsContent value="versions">
-          <VersionComparison executive={executive} filters={executive ? filters : undefined} />
-        </TabsContent>
       </Tabs>
     </div>
   );

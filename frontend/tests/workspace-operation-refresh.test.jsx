@@ -92,6 +92,17 @@ it.each(["lead", "management"])("updates the authorized %s view only when a revi
   expect(render().state.initiatives[0].rows[0].amount).toBe(98);
 });
 
+it("follows the open workspace without a business version selector", async () => {
+  const current = { ...version, id: "202702", revision: 1 };
+  harness.versions.mockResolvedValue([current, { ...version, open: false }]);
+  harness.workspace.mockResolvedValue(payload(current));
+  startLiveView();
+  await vi.advanceTimersByTimeAsync(10000);
+
+  expect(harness.workspace).toHaveBeenCalledExactlyOnceWith("");
+  expect(render().state.currentVersionId).toBe(current.id);
+});
+
 it("keeps the edited amount and original save precondition after another user's update", async () => {
   harness.context.mutate(state => {
     state.initiatives[0].revision++;

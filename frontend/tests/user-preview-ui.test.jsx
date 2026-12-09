@@ -34,7 +34,7 @@ describe("user preview read-only surfaces", () => {
   it("prevents owner allocation editing, template import, saving, and synchronization", () => {
     expect(E.canEdit(shared.context.state, shared.context.initiativeId, shared.context.identity)).toBe(false);
     const html = renderToStaticMarkup(<EditorPage />);
-    expect(html).not.toContain(">保存草稿<");
+    expect(html).not.toContain(">保存<");
     expect(html).not.toContain(">同步最新分配<");
     expect(html).not.toContain(">按比例分配<");
     expect(html).not.toContain('type="file"');

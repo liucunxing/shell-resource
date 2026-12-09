@@ -267,7 +267,7 @@ it("shows a saved zero-amount draft independently of its totals", () => {
   mock.context.view.initiatives[0].rows[0].amount = 0;
   mock.context.view.initiatives[0].workflow.hasSavedDraft = true;
   let html = renderToStaticMarkup(<HomePage />);
-  expect(html).toContain("草稿");
+  expect(html).toContain("已保存");
   expect(html).not.toContain("未开始");
   mock.context.view.initiatives[0].workflow.submitted = true;
   html = renderToStaticMarkup(<HomePage />);

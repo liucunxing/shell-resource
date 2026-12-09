@@ -95,7 +95,7 @@ class PlanningService:
             select(PlanningVersionDO.id).where(PlanningVersionDO.planning_year == year).limit(1)
         )
         if exists and self.user.role != "admin":
-            raise HTTPException(409, "本年度版本尚未发布，请联系管理员")
+            raise HTTPException(409, "本年度投资工作台尚未开放，请联系管理员")
         return None
 
     async def state(self, budget_id: int) -> InitiativeWorkflowDO | None:
@@ -167,7 +167,7 @@ class PlanningService:
             or not version.open
             or not budget.enabled
         ):
-            raise HTTPException(409, "当前版本未启用、已停用或项目已取消，请联系管理员")
+            raise HTTPException(409, "当前未开放编辑或项目已取消，请联系管理员")
         state = await self.state(budget.id)
         if state and state.confirmed_publication_id:
             raise HTTPException(
@@ -710,7 +710,7 @@ class PlanningService:
         version = await self.version(version_id, lock=True)
         self.check_revision(version, payload.expected_revision)
         if not version.published or not version.open:
-            raise HTTPException(409, "版本已停用或未启用，不能提交或撤回部门方案")
+            raise HTTPException(409, "当前未开放提交，不能提交或撤回部门方案")
         budgets = await self.department_budgets(version_id, payload.sector, payload.department)
         by_budget = await self.states_for(budgets, create_missing=True)
         states = [(b, by_budget[b.id]) for b in budgets]

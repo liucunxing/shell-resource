@@ -370,7 +370,7 @@ class WorkspaceService:
         )
         if budget.revision != payload.expected_revision:
             raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT, detail="草稿已被其他用户修改，请刷新后重试"
+                status_code=status.HTTP_409_CONFLICT, detail="项目分配已更新，请刷新后重试"
             )
         async with self.session.begin_nested():
             await self.repository.replace_rows(
@@ -413,7 +413,7 @@ class WorkspaceService:
         budget = await self._scoped_budget(budget_id, writable=True, for_update=True)
         if budget.revision != payload.expected_revision:
             raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT, detail="草稿已被其他用户修改，请刷新后重试"
+                status_code=status.HTTP_409_CONFLICT, detail="项目分配已更新，请刷新后重试"
             )
         rows, other = (
             await self.repository.rows_for(budget_id),
@@ -427,7 +427,7 @@ class WorkspaceService:
                 item.sector != budget.sector or item.department != budget.department
                 for item in rows
             ):
-                raise HTTPException(422, "名单所属业务线或部门与项目不一致，请核对并重新保存草稿")
+                raise HTTPException(422, "名单所属业务线或部门与项目不一致，请核对后重新保存")
         total = sum((item.distributor_budget_amount for item in rows), Decimal("0")) + sum(
             (item.amount for item in other), Decimal("0")
         )
@@ -851,7 +851,7 @@ class WorkspaceService:
         if budget.planning_version_id and any(
             item.amount != item.amount.to_integral_value() for item in [*rows, *other]
         ):
-            raise HTTPException(422, "规划版本的分配和预留必须为非负整数元")
+            raise HTTPException(422, "分配和预留必须为非负整数元")
         if len({item.dealerId for item in rows}) != len(rows):
             raise HTTPException(status_code=422, detail="经销商编码不能重复")
         existing = await self.repository.rows_for(budget.id)
