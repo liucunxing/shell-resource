@@ -109,7 +109,7 @@ it("allows a department lead with initiatives to add and remove sector selection
   }));
 });
 
-it("keeps the sector selection locked for an Owner with initiatives", async () => {
+it("allows covered sectors and disables uncovered sectors for an Owner with initiatives", async () => {
   harness.list.mockResolvedValue({
     items: [{ ...user, has_initiatives: true }], total: 1,
     lead_sectors_by_department: { MKT: ["B2B", "PCMO"] },
@@ -118,7 +118,24 @@ it("keeps the sector selection locked for an Owner with initiatives", async () =
   find(render(), node => node.props?.children === "编辑").props.onClick();
   const sectorButton = find(render(), node =>
     node.props?.children === "PCMO" && typeof node.props["aria-pressed"] === "boolean");
-  expect(sectorButton.props.disabled).toBe(true);
+  expect(sectorButton.props.disabled).toBe(false);
+  const uncovered = find(render(), node =>
+    node.props?.children === "OEM" && typeof node.props["aria-pressed"] === "boolean");
+  expect(uncovered.props.disabled).toBe(true);
+});
+
+it("lets an owner remove an existing uncovered sector without reselecting it", async () => {
+  harness.list.mockResolvedValue({
+    items: [{ ...user, sector: ["B2B", "OEM"], has_initiatives: true }], total: 1,
+    lead_sectors_by_department: { MKT: ["B2B"] },
+  });
+  render(); await flush();
+  find(render(), node => node.props?.children === "编辑").props.onClick();
+  const choice = () => find(render(), node => node.props?.children === "OEM" &&
+    typeof node.props["aria-pressed"] === "boolean");
+  expect(choice().props.disabled).toBe(false);
+  choice().props.onClick();
+  expect(choice().props.disabled).toBe(true);
 });
 
 it("saves only changed project assignments against the version opened for editing", async () => {
@@ -167,7 +184,8 @@ it("loads all versions immediately and clears the list after confirmed removal",
   await find(render(), node => node.props?.children === "快捷移除入口").props.onClick();
   const dialog = find(render(), node => node.props?.title === "快捷移除项目");
   expect(harness.remove).toHaveBeenLastCalledWith(user.id, expect.objectContaining({
-    scope: "department_all", project_ids: [], departments: ["ICE"], preview: true,
+    scope: "authorization", project_ids: [], proposed_departments: ["MKT"],
+    proposed_sectors: ["B2B"], proposed_enabled: true, preview: true,
   }));
   expect(find(dialog, node => node.props?.children === "旧版项目")).toBeTruthy();
   expect(find(dialog, node => Array.isArray(node.props?.children) &&
@@ -178,7 +196,7 @@ it("loads all versions immediately and clears the list after confirmed removal",
   find(render(), node => node.props?.children === "一键移除").props.onClick();
   await find(render(), node => node.props?.title === "确认移除项目").props.onConfirm();
   expect(harness.remove).toHaveBeenLastCalledWith(user.id, expect.objectContaining({
-    scope: "department_all", preview: false, snapshot: "snapshot",
+    scope: "authorization", preview: false, snapshot: "snapshot",
   }));
   const after = find(render(), node => node.props?.title === "快捷移除项目");
   expect(find(after, node => node.props?.children === "没有待移除的项目。")).toBeTruthy();
@@ -201,4 +219,26 @@ it("displays preview failure without offering removal", async () => {
   await find(render(), node => node.props?.children === "快捷移除入口").props.onClick();
   expect(find(render(), node => node.props?.children === "规划版本已变化，请刷新")).toBeTruthy();
   expect(find(render(), node => node.props?.children === "一键移除").props.disabled).toBe(true);
+});
+
+it("previews projects outside the proposed sector and allows disabling an assigned owner", async () => {
+  const person = { ...user, has_initiatives: true };
+  harness.context.state = { planningVersion: { id: "202702", revision: 5 }, initiatives: [] };
+  harness.list.mockResolvedValue({ items: [person], total: 1,
+    lead_sectors_by_department: { MKT: ["B2B", "PCMO"] } });
+  harness.update.mockRejectedValueOnce(Object.assign(
+    new Error("不能移除仍有本人项目的业务线（B2B）"), { status: 409 }));
+  harness.remove.mockResolvedValue({ items: [], snapshot: "snapshot", version: { id: "202702" } });
+  render(); await flush();
+  find(render(), node => node.props?.children === "编辑").props.onClick();
+  const enabled = find(render(), node => node.props?.children?.includes?.("启用该用户"));
+  expect(find(enabled, node => node.props?.checked === true).props.disabled).toBeFalsy();
+  find(render(), node => node.props?.children === "PCMO" && node.props?.["aria-pressed"] === false).props.onClick();
+  find(render(), node => node.props?.children === "B2B" && node.props?.["aria-pressed"] === true).props.onClick();
+  await find(render(), node => node.props?.title === "修改人员").props.onConfirm();
+  await find(render(), node => node.props?.children === "快捷移除入口").props.onClick();
+  expect(harness.remove).toHaveBeenCalledWith(user.id, expect.objectContaining({
+    scope: "authorization", proposed_departments: ["MKT"], proposed_sectors: ["PCMO"],
+    proposed_enabled: true,
+  }));
 });

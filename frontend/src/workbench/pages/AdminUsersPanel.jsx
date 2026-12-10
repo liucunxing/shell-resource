@@ -74,12 +74,12 @@ export const departmentAfterRoleChange = (role, current, catalog) =>
     : [];
 export const sectorAfterRoleChange = (role, current) => {
   if (!["owner", "lead", "management"].includes(role)) return [];
-  return role === "owner" ? current.slice(0, 1) : current;
+  return current;
 };
 export const toggleSectorSelection = (role, current, sector) => {
   if (current.includes(sector))
     return current.filter((value) => value !== sector);
-  return role === "owner" ? [sector] : [...current, sector];
+  return [...current, sector];
 };
 export const ownerSectorOptions = (department, leadSectorsByDepartment = {}) =>
   E.departments(department).length
@@ -221,8 +221,6 @@ export function AdminUsersPanel() {
   const [removeError, setRemoveError] = useState("");
   const [removeImpact, setRemoveImpact] = useState(null);
   const [saving, setSaving] = useState(false);
-  const sectorLocked = Boolean(dialog?.user?.has_initiatives && form.role !== "lead");
-  const removedDepartments = E.departments(dialog?.user).filter(dep => !form.department.includes(dep));
   const ownerAllowedSectors = ownerSectorOptions(
     form.department,
     result.lead_sectors_by_department,
@@ -317,13 +315,13 @@ export function AdminUsersPanel() {
         setFormError("Owner 和部门负责人必须填写部门。");
         return;
       }
-      if (form.role === "owner" && form.sector.length !== 1) {
-        setFormError("Owner 必须选择一条业务线。");
+      if (form.role === "owner" && !(form.sector.length >= 1 && form.sector.length <= 4)) {
+        setFormError("Owner 必须选择一至四条业务线。");
         return;
       }
       if (
-        form.role === "owner" &&
-        !ownerAllowedSectors.includes(form.sector[0])
+        form.role === "owner" && form.enabled &&
+        form.sector.some(sector => !ownerAllowedSectors.includes(sector))
       ) {
         setFormError("Owner 的业务线必须在所有所选部门负责人的业务线范围内。");
         return;
@@ -399,13 +397,11 @@ export function AdminUsersPanel() {
       ) {
         setDialog({ kind: "blocked", user: dialog.user });
       } else {
-        const blockedDepartment = dialog.kind === "edit" && error.status === 409 &&
-          error.message?.includes("不能移除仍有项目的部门") && removedDepartments.length > 0;
-        setScopeConflict(Boolean(blockedDepartment));
-        const namedDepartments = error.message?.match(/部门（([^）]+)）/)?.[1]?.split("、") || removedDepartments;
-        setFormError(blockedDepartment
-          ? `不能移除 ${namedDepartments.map(departmentName).join("、")}，请先移除这些部门下的项目。`
-          : error.message || "操作失败，请重试。");
+        const blockedScope = dialog.kind === "edit" && error.status === 409 &&
+          ["不能移除仍有项目的部门", "不能移除仍有本人项目的业务线", "不能停用仍有本人项目"]
+            .some(message => error.message?.includes(message));
+        setScopeConflict(Boolean(blockedScope));
+        setFormError(error.message || "操作失败，请重试。");
       }
     } finally {
       setSaving(false);
@@ -421,7 +417,9 @@ export function AdminUsersPanel() {
     try {
       const response = await api.removeUserProjects(dialog.user.id, {
         version_id: dialog.version.id, expected_revision: dialog.version.revision,
-        project_ids: [], departments: removedDepartments, scope: "department_all", preview: true,
+        project_ids: [], departments: [], scope: "authorization", preview: true,
+        proposed_departments: form.department, proposed_sectors: form.sector,
+        proposed_enabled: form.enabled,
       });
       setRemoveImpact(response);
     } catch (failure) {
@@ -442,7 +440,9 @@ export function AdminUsersPanel() {
     try {
       const response = await api.removeUserProjects(dialog.user.id, {
         version_id: dialog.version.id, expected_revision: dialog.version.revision,
-        project_ids: [], departments: removedDepartments, scope: "department_all",
+        project_ids: [], departments: [], scope: "authorization",
+        proposed_departments: form.department, proposed_sectors: form.sector,
+        proposed_enabled: form.enabled,
         preview: false, snapshot: removeImpact.snapshot,
       });
       const removed = new Set(response.items.map(item => String(item.id)));
@@ -845,11 +845,11 @@ export function AdminUsersPanel() {
                   </Label>
                   <Label className="user-enabled-field">
                     <Checkbox
-                      disabled={dialog.user?.has_initiatives}
                       checked={form.enabled}
-                      onCheckedChange={(checked) =>
-                        setForm({ ...form, enabled: checked === true })
-                      }
+                      onCheckedChange={(checked) => {
+                        setScopeConflict(false); setFormError("");
+                        setForm({ ...form, enabled: checked === true });
+                      }}
                     />
                     启用该用户
                   </Label>
@@ -857,9 +857,7 @@ export function AdminUsersPanel() {
                 {dialog.user?.has_initiatives && (
                   <Alert role="note" className="note-box">
                     <AlertDescription>
-                      {sectorLocked
-                        ? "已有预算事项，账号、姓名、角色、业务线和启用状态已锁定。"
-                        : "已有预算事项，账号、姓名、角色和启用状态已锁定。"}
+                      已有预算事项，账号、姓名和角色已锁定。停用或调整授权时，须先处理不再属于该用户授权范围的项目。
                     </AlertDescription>
                   </Alert>
                 )}
@@ -899,12 +897,9 @@ export function AdminUsersPanel() {
                               setForm({
                                 ...form,
                                 department,
-                                sector:
-                                  form.role === "owner" &&
-                                  !sectorLocked &&
-                                  !allowed.includes(form.sector[0])
-                                    ? []
-                                    : form.sector,
+                                sector: form.role === "owner"
+                                  ? form.sector.filter(sector => allowed.includes(sector))
+                                  : form.sector,
                               });
                             }}
                           >
@@ -932,11 +927,12 @@ export function AdminUsersPanel() {
                             className="sector-choice"
                             aria-pressed={form.sector.includes(value)}
                             disabled={
-                              sectorLocked ||
                               (form.role === "owner" &&
-                                !ownerAllowedSectors.includes(value))
+                                !ownerAllowedSectors.includes(value) &&
+                                !form.sector.includes(value))
                             }
-                            onClick={() =>
+                            onClick={() => {
+                              setScopeConflict(false); setFormError("");
                               setForm({
                                 ...form,
                                 sector: toggleSectorSelection(
@@ -944,8 +940,8 @@ export function AdminUsersPanel() {
                                   form.sector,
                                   value,
                                 ),
-                              })
-                            }
+                              });
+                            }}
                           >
                             {value}
                           </Button>
@@ -1103,21 +1099,22 @@ export function AdminUsersPanel() {
       {quickOpen && dialog?.version && (
         <WorkflowDialog wide title="快捷移除项目" busy={saving}
           onClose={() => { setQuickOpen(false); setRemoveError(""); }}>
-          <p>该人员在待移除部门的所有版本项目，包含已停用项目。移除后保留历史记录。</p>
+          <p>该人员在修改后不再获得授权的所有版本项目，包含已停用项目。移除后保留历史记录。</p>
           {removeError && <Alert variant="destructive" role="alert"><AlertDescription>{removeError}</AlertDescription></Alert>}
           <div className="flex justify-end">
             <Button variant="destructive" type="button" disabled={saving || !removeImpact?.items.length}
               onClick={() => setRemoveConfirm(true)}>一键移除</Button>
           </div>
           <div className="overflow-x-auto"><Table aria-label="待移除部门的项目"><TableHeader><TableRow>
-            {["Initiative", "部门", "所在版本"].map(label => <TableHead key={label}>{label}</TableHead>)}
+            {["Initiative", "部门", "业务线", "所在版本"].map(label => <TableHead key={label}>{label}</TableHead>)}
           </TableRow></TableHeader><TableBody>
             {removeImpact?.items.map(item => <TableRow key={item.id}>
               <TableCell>{item.name}</TableCell><TableCell>{departmentName(item.department)}</TableCell>
+              <TableCell>{item.sector}</TableCell>
               <TableCell>{item.versionId} · {item.versionName}</TableCell>
             </TableRow>)}
-            {saving && !removeImpact && <TableRow><TableCell colSpan={3}>正在加载项目…</TableCell></TableRow>}
-            {removeImpact && !removeImpact.items.length && <TableRow><TableCell colSpan={3}>没有待移除的项目。</TableCell></TableRow>}
+            {saving && !removeImpact && <TableRow><TableCell colSpan={4}>正在加载项目…</TableCell></TableRow>}
+            {removeImpact && !removeImpact.items.length && <TableRow><TableCell colSpan={4}>没有待移除的项目。</TableCell></TableRow>}
           </TableBody></Table></div>
         </WorkflowDialog>
       )}
