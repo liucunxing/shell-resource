@@ -221,7 +221,7 @@ export function AdminImportPanel({ kind }) {
           {kind === "initiatives" && (
             <p>
               目标版本：{version.id} · {version.name}
-              。每行须填写变化原因；变更项目需重新提交，相关部门需重新确认。版本的发布与开放状态、经销商分配和历史提交快照保留。
+              。仅导入新增或变更的项目；变更项目需重新提交，相关部门需重新确认。版本的发布与开放状态、经销商分配和历史提交快照保留。
             </p>
           )}
           {error && (
@@ -262,7 +262,6 @@ export function AdminImportPanel({ kind }) {
                       "归属",
                       "Owner",
                       "预算（元）",
-                      "变化原因",
                     ]
                 ).map((label) => (
                   <TableHead key={label}>{label}</TableHead>
@@ -286,7 +285,6 @@ export function AdminImportPanel({ kind }) {
                         `${item.sector} / ${dep(item.department)} / ${res(item.resourceType)}`,
                         item.ownerId,
                         item.budget.toLocaleString("zh-CN", { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-                        item.reason,
                       ]
                   ).map((value, n) => (
                     <TableCell key={n}>{value}</TableCell>

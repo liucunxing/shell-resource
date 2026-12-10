@@ -96,7 +96,6 @@ class VersionInitiativeDTO(AdminBudgetCreateItemDTO):
 class VersionInitiativeImportItemDTO(VersionInitiativeDTO):
     id: int | None = Field(default=None, gt=0)
     expected_revision: int = Field(default=0, ge=0)
-    reason: str = Field(min_length=1, max_length=160)
 
 
 class VersionInitiativesImportDTO(BaseModel):

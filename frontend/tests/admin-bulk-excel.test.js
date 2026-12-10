@@ -53,7 +53,7 @@ describe("administrator batch templates", () => {
     expect(parse("推广费用").items[0].history_resources).toEqual(["SP&A"]);
     expect(parse("新增规划费用").errors[0].message).toContain("历史费用权限");
   });
-  it("requires causes and current-version IDs", () => {
+  it("accepts optional reasons and requires current-version IDs", () => {
     const row = {
       rowNumber: 2,
       cells: [
@@ -68,15 +68,10 @@ describe("administrator batch templates", () => {
         "",
       ],
     };
-    expect(
-      parseAdminRows("initiatives", [row], { initiatives: [initiative] })
-        .errors[0].message,
-    ).toContain("变化原因");
-    row.cells[8] = "年度预算调整";
-    expect(
-      parseAdminRows("initiatives", [row], { initiatives: [initiative] })
-        .items[0],
-    ).toMatchObject({ id: 5, budget: 100000, reason: "年度预算调整" });
+    expect(parseAdminRows("initiatives", [row], { initiatives: [initiative] }).items).toEqual([]);
+    row.cells[6] = "100001";
+    expect(parseAdminRows("initiatives", [row], { initiatives: [initiative] }).items[0])
+      .toMatchObject({ id: 5, budget: 100001, reason: "" });
     expect(
       parseAdminRows("initiatives", [row], { initiatives: [] }).errors[0]
         .message,
@@ -160,18 +155,16 @@ describe("administrator batch templates", () => {
       }),
     ).rejects.toThrow("规划版本");
     expect(result.items).toEqual([]);
-    expect(result.errors[0].message).toContain("变化原因");
+    expect(result.errors[0].message).toContain("没有需要导入的变更");
     const book = new ExcelJS.Workbook();
     await book.xlsx.load(bytes);
-    book.getWorksheet("Initiative归属").getCell("I2").value = "Owner归属校准";
-    expect(
-      (
-        await previewImport(await book.xlsx.writeBuffer(), "initiatives", {
-          initiatives: [initiative],
-          versionId: "202701",
-        })
-      ).items[0].budget,
-    ).toBe(100000);
+    book.getWorksheet("Initiative归属").getCell("G2").value = 100001;
+    const changed = await previewImport(await book.xlsx.writeBuffer(), "initiatives", {
+      initiatives: [initiative], versionId: "202701",
+    });
+    expect(changed.errors).toEqual([]);
+    expect(changed.items).toMatchObject([{ id: 5, budget: 100001, reason: "" }]);
+
   });
   it("runs new operations through the worker", async () => {
     const messages = [];

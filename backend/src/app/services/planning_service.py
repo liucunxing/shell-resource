@@ -775,6 +775,16 @@ class PlanningService:
         if budget_id and (budget is None or budget.planning_version_id != version_id):
             raise HTTPException(404, "项目不存在于当前版本")
         resource_type = admin.budget_resource_key(catalog, payload, budget)
+        if budget and (
+            budget.initiative_name == payload.name
+            and budget.resource_type == resource_type
+            and budget.sector == payload.sector
+            and budget.department == payload.department
+            and (budget.owner_email or "").lower() == owner.email.lower()
+            and budget.plan_budget_amount == payload.budget
+            and budget.enabled == payload.enabled
+        ):
+            return {"id": str(budget.id), "version": version_view(version)}
         if budget and budget.sector != payload.sector and await self.repository.rows_for(budget.id):
             raise HTTPException(
                 422,

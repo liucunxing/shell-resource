@@ -29,7 +29,6 @@ const definitions = {
       "Owner邮箱",
       "预算（元）",
       "启用",
-      "变化原因",
     ],
   },
 };
@@ -145,7 +144,7 @@ export function parseAdminRows(kind, rows, context = {}) {
         owner,
         budgetText,
         active,
-        reason,
+        reason = "",
       ] = cells;
       const department = resolveCatalogKey(departments, departmentText);
       const current = id && context.initiatives?.find(item => String(item.id) === id);
@@ -173,11 +172,15 @@ export function parseAdminRows(kind, rows, context = {}) {
       if (!budgetText || !Number.isSafeInteger(budget) || budget < 0)
         fail("预算须为非负整数元");
       if (!validEnabled(active)) fail("启用列须填启用/停用");
-      if (!reason || reason.length > 160) fail("变化原因必填且不超过160字");
+      if (reason && reason.length > 160) fail("变化原因不能超过160字");
       const key = id || `${sector}|${department}|${resourceType}|${name}`;
       if (seen.has(key)) fail("文件中项目重复");
       seen.add(key);
-      if (errors.length === before) {
+      const unchanged = current && name === current.name && sector === current.sector &&
+        department === current.department && resourceType === current.resourceType &&
+        owner.toLowerCase() === String(current.ownerId || "").toLowerCase() &&
+        budget === Number(current.budget) && enabled(active) === (current.enabled !== false);
+      if (errors.length === before && !unchanged) {
         rowNumbers.push(rowNumber);
         items.push({
           ...(id ? { id: numericId } : {}),
@@ -196,7 +199,8 @@ export function parseAdminRows(kind, rows, context = {}) {
   if (rows.length > 5000)
     errors.push({ row: 0, message: "单次最多导入5000行" });
   if (!items.length && !errors.length)
-    errors.push({ row: 0, message: "模板中没有可导入的数据" });
+    errors.push({ row: 0, message: kind === "initiatives" && rows.some(row => row.cells.some(Boolean))
+      ? "模板中没有需要导入的变更" : "模板中没有可导入的数据" });
   return {
     items,
     rowNumbers,
@@ -234,7 +238,6 @@ export async function exportWorkbook(kind, context = {}) {
         item.ownerId,
         Number(item.budget),
         item.enabled === false ? "停用" : "启用",
-        "",
       ]);
   sheet.views = [{ state: "frozen", ySplit: 1 }];
   sheet.columns.forEach((column) => {
@@ -258,7 +261,7 @@ export async function exportWorkbook(kind, context = {}) {
       "匹配规则",
       kind === "users"
         ? "按登录邮箱匹配更新；不存在则新增。不支持改邮箱/删除。"
-        : "已有项目请保留模板中的项目标识；新增留空。请删除无需更新的行，修改行填写变化原因。",
+        : "已有项目请保留模板中的项目标识；新增留空。未变更的行自动跳过。",
     ],
     ["部门", departments.join("、")],
     ["Sector", SECTORS.join("、")],
@@ -288,7 +291,7 @@ export async function exportWorkbook(kind, context = {}) {
       "示例（仅说明，不导入）",
       kind === "users"
         ? `owner.demo@example.test | 示例Owner | owner | ${catalogOptions(catalog, "departments")[0]?.key || ""} | PCMO | 启用 | PCMO | ${catalogOptions(catalog, "departments")[0]?.key || ""} | 默认`
-        : `留空ID | 示例项目 | PCMO | ${catalogOptions(catalog, "departments")[0]?.key || ""} | ${catalogOptions(catalog, "resources")[0]?.key || ""} | owner.demo@example.test | 100000 | 启用 | 年度新增`,
+        : `留空ID | 示例项目 | PCMO | ${catalogOptions(catalog, "departments")[0]?.key || ""} | ${catalogOptions(catalog, "resources")[0]?.key || ""} | owner.demo@example.test | 100000 | 启用`,
     ],
   ]);
   help.getColumn(1).width = 24;
@@ -325,15 +328,16 @@ export async function previewImport(buffer, kind, context = {}) {
     )
   )
     throw Error("模板表头不匹配，请使用下载的模板并保留列顺序");
+  const legacyReason = kind === "initiatives" && safeString(sheet.getRow(1).getCell(9)) === "变化原因";
   const rows = [],
     errors = [];
   for (let n = 2; n <= sheet.rowCount; n++) {
     try {
       rows.push({
         rowNumber: n,
-        cells: definition.headers.map((_, i) =>
+        cells: [...definition.headers.map((_, i) =>
           safeString(sheet.getRow(n).getCell(i + 1)),
-        ),
+        ), ...(legacyReason ? [safeString(sheet.getRow(n).getCell(9))] : [])],
       });
     } catch (error) {
       errors.push({ row: n, message: error.message });
