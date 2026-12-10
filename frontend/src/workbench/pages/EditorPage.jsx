@@ -50,6 +50,7 @@ import { Fragment, useEffect, useRef, useLayoutEffect, useState } from "react";
 import { useWorkbench } from "../WorkbenchContext.jsx";
 import E from "../domain/engine.js";
 import { allocateByHistory } from "../domain/history-allocation";
+import { allocateEqually } from "../domain/equal-allocation";
 import { productHistory } from "../api.js";
 import { availableDpf1, availableOilLevels, levelWeights } from "../domain/level-allocation.js";
 import { restoredTrial, trialDraftState } from "../domain/trial-draft.js";
@@ -503,7 +504,7 @@ function EditorContent({
     ),
     [busy, setBusy] = useState(false);
   const allocationEditOrder = useRef(null);
-  const trialMatches = trial?.period === historyPeriod && (trial?.dimension || "total") === dimension &&
+  const trialMatches = (trial?.metric === "equal" || trial?.period === historyPeriod) && (trial?.dimension || "total") === dimension &&
     JSON.stringify([...(trial?.dimensionValues || [])].sort()) === JSON.stringify([...dimensionValues].sort());
   const appliedTrial = trialMatches ? trial.metric : null;
   useEffect(() => {
@@ -890,7 +891,7 @@ function EditorContent({
   const historyFill = (metric, period = historyPeriod) =>
     doGuard(() => {
       try {
-        if (trialMatches && trial?.metric === metric && trial.period === period) {
+        if (trialMatches && trial?.metric === metric && (metric === "equal" || trial.period === period)) {
           const baseline = new Map(trial.baselineRows.map(row => [row.dealerId, row]));
           if (update({ rows: i.rows.map(row => ({ ...row, ...baseline.get(String(row.dealerId)) })) })) {
             notify("已撤销快捷方案，恢复试算前的分配。");
@@ -900,6 +901,18 @@ function EditorContent({
         const available = E.cents(i.budget - totals.otherBudget);
         if (available < 0)
           throw Error("其他预算安排超过总预算，无法辅助填充。");
+        if (metric === "equal") {
+          if (dimension !== "total") throw Error("平均分配仅支持 Total 拆分层级。");
+          const rows = allocateEqually(i.rows, available);
+          const originalRows = trial?.baselineRows || i.rows;
+          if (update({ rows, editorState: { ...i.editorState,
+            trial: trialDraftState(i, rows, metric, period, originalRows, "total", []),
+          } }, true)) {
+            setFillNotice(null);
+            notify("已按经销商平均试算，请检查明细并保存。");
+          }
+          return;
+        }
         const field = allocationHistoryField(metric, period);
         const label = `${period === "2026Ytd" ? "2026 YTD" : "2025 全年"} ${metric === "vol" ? "Delivery Vol" : metric === "investment" ? "历史投资" : "C3"}`;
         if (dimension !== "total" && (!productRows || !dimensionValues.length))
@@ -1820,13 +1833,14 @@ function EditorContent({
                       ["按Actual Delivery Vol采用", "vol"],
                       ["按Actual C3采用", "c3"],
                       ["按历史投资总额采用", "investment"],
+                      ["按经销商平均分配", "equal"],
                     ].map(([label, metric]) => (
                       <Button
                         key={metric}
                         variant="outline"
                         aria-pressed={appliedTrial === metric}
                         className={appliedTrial === metric ? "v19-trial-selected" : undefined}
-                        disabled={!editable || !i.rows.length || (dimension !== "total" && (metric === "investment" || !productRows || !dimensionValues.length || !!productError))}
+                        disabled={!editable || !i.rows.length || (dimension !== "total" && (["investment", "equal"].includes(metric) || !productRows || !dimensionValues.length || !!productError))}
                         onClick={() => historyFill(metric)}
                       >
                         {label}

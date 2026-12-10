@@ -218,7 +218,7 @@ class OtherBudgetDTO(BaseModel):
 
 
 class InitiativeTrialStateDTO(BaseModel):
-    metric: Literal["vol", "c3", "investment"]
+    metric: Literal["vol", "c3", "investment", "equal"]
     period: Literal["2025", "2026Ytd"]
     baselineRows: list[DraftRowDTO]
     allocationFingerprint: str = Field(max_length=1048576)
