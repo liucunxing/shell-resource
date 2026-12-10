@@ -18,6 +18,7 @@ vi.mock("../src/workbench/WorkbenchContext.jsx", () => ({ useWorkbench: () => ha
 vi.mock("../src/workbench/file-import.js", () => ({ previewExcelInWorker: harness.previewExcel, exportExcelInWorker: vi.fn() }));
 import { TableBody, TableCell, TableHead } from "../src/components/ui/table";
 import { FilterMenu } from "../src/workbench/pages/FilterMenu";
+import { AllocationBasisSelector } from "../src/workbench/pages/AllocationBasisSelector";
 import { EditorPage } from "../src/workbench/pages/EditorPage.jsx";
 import E from "../src/workbench/domain/engine.js";
 import data from "../src/workbench/domain/demo-data.json";
@@ -344,6 +345,29 @@ function prepareTrial() {
   item().editorState.step = 3;
   return structuredClone(item().rows);
 }
+
+it("applies equal allocation to the complete roster and restores the original amounts", () => {
+  const baseline = prepareTrial();
+  const search = elements(render()).find(node => node.props["aria-label"] === "查找经销商分配");
+  search.props.onChange({ target: { value: "not visible" } });
+  button(render(), "按经销商平均分配").props.onClick();
+  expect(item().rows[0].amount).toBe(item().rows[1].amount);
+  expect(item().editorState.trial.metric).toBe("equal");
+  expect(item().rows.map(row => row.note)).toEqual(["原分配", "原分配"]);
+  const controls = elements(render()).find(node => node.props.onPeriodChange && node.props.children);
+  controls.props.onPeriodChange("2026Ytd");
+  expect(button(render(), "按经销商平均分配").props["aria-pressed"]).toBe(true);
+  harness.slots = [];
+  expect(button(render(), "按经销商平均分配").props["aria-pressed"]).toBe(true);
+  button(render(), "按经销商平均分配").props.onClick();
+  expect(item().rows).toEqual(baseline);
+});
+
+it.each(["oil_level", "dpf1"])("disables equal allocation at %s level", (dimension) => {
+  prepareTrial();
+  elements(render()).find(node => node.type === AllocationBasisSelector).props.onDimensionChange(dimension);
+  expect(button(render(), "按经销商平均分配").props.disabled).toBe(true);
+});
 
 it("clears a dealer amount to zero and accepts the first remove click after blur", () => {
   prepareTrial();
