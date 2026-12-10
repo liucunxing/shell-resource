@@ -10,7 +10,7 @@ from app.models.do.workspace import UserPermissionDO
 from app.schemas.dto.planning import VersionInitiativesImportDTO
 from app.schemas.dto.workbench import AdminConfigDTO, AdminUsersImportDTO
 from app.services.admin_service import AdminService
-from test_planning_workflow import prepare, user
+from test_planning_workflow import act, prepare, submit, user
 from test_workspace import _session, _workspace_service
 
 
@@ -192,4 +192,56 @@ async def test_import_skips_unchanged_items_and_accepts_empty_reason():
     ))
     assert result["version"]["revision"] == revision + 1
     assert (await session.get(BudgetDO, budget.id)).revision == budget_revision + 1
+    await session.close()
+
+
+@pytest.mark.asyncio
+async def test_import_removal_preview_commit_and_stale_revision():
+    session, service, budgets = await prepare()
+    removed_id, kept_id = budgets[0].id, budgets[1].id
+    original_revision = (await session.get(PlanningVersionDO, "202701")).revision
+    payload = dict(expected_revision=original_revision, deleted_ids=[removed_id])
+    preview = await service.import_initiatives("202701", VersionInitiativesImportDTO(**payload))
+    assert preview["deleted"] == 1
+    assert (await session.get(BudgetDO, removed_id)).deleted_at is None
+    await service.import_initiatives(
+        "202701", VersionInitiativesImportDTO(**payload, preview=False),
+    )
+    removed = await session.get(BudgetDO, removed_id)
+    assert removed.deleted_at is not None and not removed.enabled
+    assert (await session.get(BudgetDO, kept_id)).deleted_at is None
+    assert await service.repository.get_scoped_budget(removed_id, None, None, None, None) is None
+    with pytest.raises(HTTPException) as error:
+        await service.import_initiatives(
+            "202701", VersionInitiativesImportDTO(**payload, preview=False),
+        )
+    assert error.value.status_code == 409
+    await session.close()
+
+
+@pytest.mark.asyncio
+async def test_import_removal_preserves_submissions_and_rolls_back_as_a_batch():
+    session, service, budgets = await prepare()
+    ids = [budget.id for budget in budgets]
+    for budget in budgets:
+        await submit(session, budget)
+    await act(session, "confirm")
+    version = await session.get(PlanningVersionDO, "202701")
+    revision = version.revision
+    before = await service.state(ids[0])
+    publication_id = before.publication_id
+    invalid = dict(name="Invalid", sector="PCMO", department="MKT", resourceType="MRD",
+                   ownerId="missing@example.com", budget=10, enabled=True)
+    with pytest.raises(HTTPException):
+        await service.import_initiatives("202701", VersionInitiativesImportDTO(
+            expected_revision=revision, deleted_ids=[ids[0]], items=[invalid], preview=False,
+        ))
+    assert (await session.get(BudgetDO, ids[0])).deleted_at is None
+    assert (await service.state(ids[0])).confirmed_publication_id == publication_id
+    await service.import_initiatives("202701", VersionInitiativesImportDTO(
+        expected_revision=revision, deleted_ids=[ids[0]], preview=False,
+    ))
+    assert (await service.state(ids[0])).publication_id == publication_id
+    assert (await service.state(ids[1])).confirmed_publication_id is None
+    assert await service.repository.publications_for(ids[0])
     await session.close()

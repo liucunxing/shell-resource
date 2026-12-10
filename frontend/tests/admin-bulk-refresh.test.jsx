@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const harness = vi.hoisted(() => ({ slots: {}, active: "users", cursor: 0, effects: [], context: {},
-  list: vi.fn(), importUsers: vi.fn(), preview: vi.fn() }));
+  list: vi.fn(), importUsers: vi.fn(), importInitiatives: vi.fn(), preview: vi.fn() }));
 vi.mock("react", async (original) => ({
   ...(await original()),
   useState(initial) {
@@ -30,9 +30,11 @@ vi.mock("../src/workbench/WorkbenchContext.jsx", () => ({ useWorkbench: () => ha
 vi.mock("../src/workbench/api.js", () => ({
   listAdminUsers: (...args) => harness.list(...args),
   importAdminUsers: (...args) => harness.importUsers(...args),
+  importVersionInitiatives: (...args) => harness.importInitiatives(...args),
 }));
 vi.mock("../src/workbench/file-import.js", () => ({ previewExcelInWorker: (...args) => harness.preview(...args) }));
 import { AdminUsersPanel } from "../src/workbench/pages/AdminUsersPanel.jsx";
+import { Checkbox } from "../src/components/ui/checkbox";
 import { AdminImportPanel } from "../src/workbench/pages/AdminImportPanel.jsx";
 
 function find(node, predicate) {
@@ -93,4 +95,29 @@ it("reports saved import with incomplete refresh without retrying the write", as
   await find(importer(), node => node.props?.title === "用户信息导入预览").props.onConfirm();
   expect(harness.context.notify).toHaveBeenCalledWith(expect.stringContaining("刷新失败"), true);
   expect(harness.importUsers.mock.calls.filter(([payload]) => !payload.preview)).toHaveLength(1);
+});
+
+
+it("keeps missing initiatives by default and can restore all selections", async () => {
+  const missing = [{ id: "8", name: "缺失项目", sector: "PCMO", department: "MKT", resourceType: "MRD", ownerId: "a@example.test", budget: 10 }];
+  harness.context.state = { planningVersion: { id: "202701", name: "测试", revision: 1 }, initiatives: missing };
+  harness.preview.mockResolvedValue({ items: [], missing, errors: [], rowNumbers: [], total: 0 });
+  harness.importInitiatives.mockReset().mockResolvedValue({});
+  const renderImport = () => render("initiative-import", () => AdminImportPanel({ kind: "initiatives" }));
+  renderImport();
+  const file = { name: "initiatives.xlsx", size: 100, arrayBuffer: async () => new ArrayBuffer(0) };
+  await find(renderImport(), node => node.type === "input").props.onChange({ target: { files: [file], value: "initiatives.xlsx" } });
+  let tree = renderImport();
+  expect(find(tree, node => node.type === Checkbox).props.checked).toBe(true);
+  find(tree, node => node.type === Checkbox).props.onCheckedChange(false);
+  tree = renderImport();
+  expect(find(tree, node => node.type === Checkbox).props.checked).toBe(false);
+  find(tree, node => node.props?.children === "缺失行全部保留").props.onClick();
+  tree = renderImport();
+  expect(find(tree, node => node.type === Checkbox).props.checked).toBe(true);
+  find(tree, node => node.type === Checkbox).props.onCheckedChange(false);
+  harness.context.refresh.mockResolvedValue(true);
+  await find(renderImport(), node => node.props?.title === "Initiative归属导入预览").props.onConfirm();
+  expect(harness.importInitiatives.mock.calls.map(([, payload]) => [payload.preview, payload.deleted_ids]))
+    .toEqual([[true, [8]], [false, [8]]]);
 });

@@ -57,7 +57,8 @@ class AdminRepository:
     def _budget_for_email(email_column: str | SQLColumnExpression[str]) -> Exists:
         return (
             select(BudgetDO.id)
-            .where(func.lower(func.trim(BudgetDO.owner_email)) == func.lower(email_column))
+            .where(func.lower(func.trim(BudgetDO.owner_email)) == func.lower(email_column),
+                   BudgetDO.deleted_at.is_(None))
             .exists()
         )
 
@@ -94,7 +95,7 @@ class AdminRepository:
         matches = and_(*conditions) if conditions else true()
         assigned_emails = (
             select(func.lower(func.trim(BudgetDO.owner_email)).label("email"))
-            .where(BudgetDO.owner_email.is_not(None))
+            .where(BudgetDO.owner_email.is_not(None), BudgetDO.deleted_at.is_(None))
             .distinct()
             .subquery()
         )
@@ -162,7 +163,10 @@ class AdminRepository:
         email = func.lower(func.trim(BudgetDO.owner_email))
         rows = await self.session.execute(
             select(email, BudgetDO.department, BudgetDO.sector)
-            .where(email.in_([value.strip().lower() for value in emails]))
+            .where(
+                email.in_([value.strip().lower() for value in emails]),
+                BudgetDO.deleted_at.is_(None),
+            )
             .distinct()
         )
         result: dict[str, set[tuple[str, str]]] = {}
@@ -187,7 +191,7 @@ class AdminRepository:
         return (
             await self.session.scalars(
                 select(BudgetDO)
-                .where(BudgetDO.id == budget_id)
+                .where(BudgetDO.id == budget_id, BudgetDO.deleted_at.is_(None))
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
@@ -235,6 +239,7 @@ class AdminRepository:
             BudgetDO.department == department,
             BudgetDO.resource_type == resource_type,
             BudgetDO.initiative_name == name,
+            BudgetDO.deleted_at.is_(None),
         )
         if exclude_id is not None:
             statement = statement.where(BudgetDO.id != exclude_id)

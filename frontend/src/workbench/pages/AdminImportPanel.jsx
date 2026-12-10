@@ -2,6 +2,8 @@ import { catalogLabel } from "../domain/organization-catalog";
 import { wholeMetric } from "../domain/metric-precision";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Table,
@@ -21,7 +23,7 @@ const importErrorMessage = (failure, rows = []) =>
   String(failure.message || "导入失败，请检查后重试。").replace(
     /第\s*(\d+)\s*行/g,
     (match, index) =>
-      rows[Number(index) - 1] ? `Excel第${rows[Number(index) - 1]}行` : match,
+      rows[Number(index) - 2] ? `Excel第${rows[Number(index) - 2]}行` : match,
   );
 
 export function AdminImportPanel({ kind }) {
@@ -29,7 +31,9 @@ export function AdminImportPanel({ kind }) {
     useWorkbench();
   const [busy, setBusy] = useState(false),
     [preview, setPreview] = useState(null),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [changeFilter, setChangeFilter] = useState("all"),
+    [removedIds, setRemovedIds] = useState([]);
   const input = useRef(null),
     sequence = useRef(0);
   const version = state.planningVersion;
@@ -113,6 +117,8 @@ export function AdminImportPanel({ kind }) {
     setBusy(true);
     setError("");
     setPreview(null);
+    setRemovedIds([]);
+    setChangeFilter("all");
     try {
       if (!/\.xlsx$/i.test(file.name)) throw Error("请选择 .xlsx 模板文件。");
       if (file.size > 10 * 1024 * 1024) throw Error("模板文件不能超过10MB。");
@@ -135,7 +141,8 @@ export function AdminImportPanel({ kind }) {
           expected_revision: expectedRevision,
           items: result.items,
         };
-        const summary = await send({ ...payload, preview: true });
+        const summary = kind === "initiatives" && !result.items.length
+          ? {} : await send({ ...payload, preview: true });
         check(capture, request);
         setPreview({ ...batch, payload, summary, checked: true });
       }
@@ -153,16 +160,22 @@ export function AdminImportPanel({ kind }) {
     setError("");
     try {
       check(preview.capture, request);
-      await send({ ...preview.payload, preview: false });
+      const payload = kind === "initiatives"
+        ? { ...preview.payload, deleted_ids: removedIds } : preview.payload;
+      if (kind === "initiatives") {
+        await send({ ...payload, preview: true });
+        check(preview.capture, request);
+      }
+      await send({ ...payload, preview: false });
       check(preview.capture, request);
       setPreview(null);
       // The refreshed roles reload the users list; a second invalidation here
       // would repeat that request after the full workspace refresh.
       if (!await refresh({ preservePage: true })) {
-        notify(`已导入 ${wholeMetric(preview.items.length)} 条${title}，但刷新失败，请重新加载后继续。`, true);
+        notify(`已导入 ${wholeMetric(kind === "initiatives" ? actionCount : preview.items.length)} 条${title}，但刷新失败，请重新加载后继续。`, true);
         return;
       }
-      notify(`已导入 ${wholeMetric(preview.items.length)} 条${title}。`);
+      notify(`已导入 ${wholeMetric(kind === "initiatives" ? actionCount : preview.items.length)} 条${title}。`);
     } catch (failure) {
       if (request === sequence.current)
         setError(importErrorMessage(failure, preview.rowNumbers));
@@ -170,6 +183,12 @@ export function AdminImportPanel({ kind }) {
       if (request === sequence.current) setBusy(false);
     }
   }
+  const changeRows = preview && kind === "initiatives" ? [
+    ...preview.items.map(item => ({ item, type: item.id ? "changed" : "added" })),
+    ...(preview.missing || []).map(item => ({ item, type: "missing" })),
+  ] : [];
+  const visibleRows = changeRows.filter(row => changeFilter === "all" || row.type === changeFilter);
+  const actionCount = (preview?.items.length || 0) + removedIds.length;
   return (
     <>
       <Button
@@ -211,17 +230,17 @@ export function AdminImportPanel({ kind }) {
             setError("");
           }}
           onConfirm={confirm}
-          disabled={!preview.checked || Boolean(preview.errors.length)}
-          confirmLabel={`确认导入 ${wholeMetric(preview.items.length)} 条`}
+          disabled={!preview.checked || Boolean(preview.errors.length) || (kind === "initiatives" && !actionCount)}
+          confirmLabel={`确认导入 ${wholeMetric(kind === "initiatives" ? actionCount : preview.items.length)} 条`}
         >
           <p>
             {preview.filename} · {wholeMetric(preview.total)}{" "}
-            条记录。确认后整批写入；未列出的现有记录保持不变。
+            条记录。确认后整批写入。
           </p>
           {kind === "initiatives" && (
             <p>
               目标版本：{version.id} · {version.name}
-              。仅导入新增或变更的项目；变更项目需重新提交，相关部门需重新确认。版本的发布与开放状态、经销商分配和历史提交快照保留。
+              。缺失项目默认保留；取消勾选后确认导入会移除项目，历史记录保留。变更项目需重新提交，相关部门需重新确认。版本的发布与开放状态、经销商分配和历史提交快照保留。
             </p>
           )}
           {error && (
@@ -252,50 +271,39 @@ export function AdminImportPanel({ kind }) {
               点击确认后保存。
             </p>
           )}
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {(kind === "users"
-                  ? ["登录邮箱", "姓名", "角色", "授权范围", "所属组织", "状态"]
-                  : [
-                      "Initiative",
-                      "归属",
-                      "Owner",
-                      "预算（元）",
-                    ]
-                ).map((label) => (
-                  <TableHead key={label}>{label}</TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {preview.items.slice(0, 100).map((item, index) => (
-                <TableRow key={index}>
-                  {(kind === "users"
-                    ? [
-                        item.email,
-                        item.display_name,
-                        item.role,
-                        `${item.sector.join("、")} / ${item.department.map(dep).join("、")}`,
-                        item.affiliation_department ? `${item.affiliation_sector} / ${dep(item.affiliation_department)}` : "—",
-                        item.enabled ? "启用" : "停用",
-                      ]
-                    : [
-                        item.name,
-                        `${item.sector} / ${dep(item.department)} / ${res(item.resourceType)}`,
-                        item.ownerId,
-                        item.budget.toLocaleString("zh-CN", { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-                      ]
-                  ).map((value, n) => (
-                    <TableCell key={n}>{value}</TableCell>
-                  ))}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          {preview.items.length > 100 && (
-            <p>预览显示前100条，确认会导入全部{wholeMetric(preview.items.length)}条。</p>
+          {kind === "initiatives" ? (
+            <>
+              <div className="flex flex-wrap items-center gap-3">
+                <label htmlFor="initiative-change-filter">变化类型</label>
+                <NativeSelect id="initiative-change-filter" value={changeFilter} onChange={event => setChangeFilter(event.target.value)}>
+                  <NativeSelectOption value="all">全部</NativeSelectOption>
+                  <NativeSelectOption value="added">新增</NativeSelectOption>
+                  <NativeSelectOption value="changed">变动</NativeSelectOption>
+                  <NativeSelectOption value="missing">缺失</NativeSelectOption>
+                </NativeSelect>
+                <Button type="button" variant="outline" disabled={busy || !removedIds.length} onClick={() => setRemovedIds([])}>缺失行全部保留</Button>
+                <span>缺失 {(preview.missing || []).length} 条，选择移除 {removedIds.length} 条</span>
+              </div>
+              <Table aria-label="Initiative 导入变化">
+                <TableHeader><TableRow>{["类型", "Initiative", "归属", "Owner", "预算（元）", "保留"].map(label => <TableHead key={label} sortable={label !== "保留"}>{label}</TableHead>)}</TableRow></TableHeader>
+                <TableBody>
+                  {visibleRows.map(({item, type}, index) => <TableRow key={`${type}-${item.id || index}`} style={{ backgroundColor: type === "added" ? "#e8f5e9" : type === "changed" ? "#fff7d6" : "#f2f3f4" }}>
+                    <TableCell>{type === "added" ? "新增" : type === "changed" ? "变动" : "缺失"}</TableCell>
+                    <TableCell>{item.name}</TableCell><TableCell>{`${item.sector} / ${dep(item.department)} / ${res(item.resourceType)}`}</TableCell>
+                    <TableCell>{item.ownerId}</TableCell><TableCell>{wholeMetric(item.budget)}</TableCell>
+                    <TableCell>{type === "missing" ? <Checkbox aria-label={`保留 ${item.name}`} checked={!removedIds.includes(Number(item.id))} disabled={busy} onCheckedChange={checked => setRemovedIds(ids => checked === true ? ids.filter(id => id !== Number(item.id)) : [...ids, Number(item.id)])} /> : "—"}</TableCell>
+                  </TableRow>)}
+                </TableBody>
+              </Table>
+              {!visibleRows.length && <p>当前筛选没有记录。</p>}
+            </>
+          ) : (
+            <Table><TableHeader><TableRow>{["登录邮箱", "姓名", "角色", "授权范围", "所属组织", "状态"].map(label => <TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
+              <TableBody>{preview.items.slice(0, 100).map((item, index) => <TableRow key={index}>
+                {[item.email, item.display_name, item.role, `${item.sector.join("、")} / ${item.department.map(dep).join("、")}`, item.affiliation_department ? `${item.affiliation_sector} / ${dep(item.affiliation_department)}` : "—", item.enabled ? "启用" : "停用"].map((value, n) => <TableCell key={n}>{value}</TableCell>)}
+              </TableRow>)}</TableBody></Table>
           )}
+
         </WorkflowDialog>
       )}
     </>

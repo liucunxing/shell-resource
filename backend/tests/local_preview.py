@@ -29,6 +29,9 @@ def ensure_draft_reset_column(connection: Connection) -> None:
         connection.exec_driver_sql(
             "ALTER TABLE data.initiative_workflows ADD COLUMN draft_reset_revision INTEGER"
         )
+    budget_columns = inspect(connection).get_columns("budgets", schema="data")
+    if not any(column["name"] == "deleted_at" for column in budget_columns):
+        connection.exec_driver_sql("ALTER TABLE data.budgets ADD COLUMN deleted_at DATETIME")
 
 
 def install_local_preview(

@@ -101,7 +101,8 @@ class VersionInitiativeImportItemDTO(VersionInitiativeDTO):
 class VersionInitiativesImportDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_revision: int = Field(ge=0)
-    items: list[VersionInitiativeImportItemDTO] = Field(min_length=1, max_length=5000)
+    items: list[VersionInitiativeImportItemDTO] = Field(default_factory=list, max_length=5000)
+    deleted_ids: list[int] = Field(default_factory=list, max_length=5000)
     preview: bool = True
 
     @field_validator("items")
