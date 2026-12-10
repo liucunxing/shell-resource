@@ -185,9 +185,11 @@ class AdminService(WorkspaceService):
             # A partial import must not be blocked by unrelated legacy gaps;
             # it still cannot create a new gap or remove existing lead coverage.
             previous_gaps = self._uncovered_owner_scopes(users)
-            assigned_by_email = await self.admin_repository.assigned_budget_scopes_by_email([
+            assigned_by_email, active_by_email = (
+                await self.admin_repository.assigned_budget_scope_sets_by_email([
                 item.email for item in payload.items if item.email in by_email
-            ])
+                ])
+            )
             created, updated = 0, 0
             audit_changes = []
             for index, item in enumerate(payload.items, 2):
@@ -201,7 +203,9 @@ class AdminService(WorkspaceService):
                 assigned = assigned_by_email.get(item.email, set())
                 if user and assigned:
                     self._validate_assigned_user_fields(user, item, row=index)
-                    self._validate_assigned_budget_scopes(item, assigned, row=index)
+                    self._validate_assigned_budget_scopes(
+                        item, active_by_email.get(item.email, set()), row=index,
+                    )
                 if user is None:
                     user = UserPermissionDO(**item.model_dump())
                     self.session.add(user)
@@ -376,9 +380,9 @@ class AdminService(WorkspaceService):
             if user is None:
                 raise HTTPException(status_code=404, detail="人员不存在")
             self._validate_user_catalog(catalog, payload, user)
-            assigned_by_email = await self.admin_repository.assigned_budget_scopes_by_email([
-                user.email,
-            ])
+            assigned_by_email, active_by_email = (
+                await self.admin_repository.assigned_budget_scope_sets_by_email([user.email])
+            )
             assigned = assigned_by_email.get(user.email.strip().lower(), set())
             if assigned:
                 self._validate_assigned_user_fields(user, payload)
@@ -421,11 +425,15 @@ class AdminService(WorkspaceService):
                 if assigned:
                     # The transfer changes which scopes this user must retain.
                     await self.session.flush()
-                    assigned_by_email = await self.admin_repository.assigned_budget_scopes_by_email(
-                        [user.email],
+                    assigned_by_email, active_by_email = (
+                        await self.admin_repository.assigned_budget_scope_sets_by_email(
+                            [user.email],
+                        )
                     )
                     assigned = assigned_by_email.get(user.email, set())
-            self._validate_assigned_budget_scopes(payload, assigned)
+            self._validate_assigned_budget_scopes(
+                payload, active_by_email.get(user.email.strip().lower(), set()),
+            )
             after = self._user_record(user)
             if before != after:
                 self.repository.add_log(

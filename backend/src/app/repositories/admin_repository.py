@@ -9,6 +9,7 @@ from sqlalchemy import (
     delete,
     exists,
     func,
+    or_,
     select,
     true,
     update,
@@ -22,6 +23,7 @@ from app.core.departments import departments
 from app.models.do.base import BaseDO
 from app.models.do.budget import BudgetDO
 from app.models.do.budget_distributor import BudgetDistributorDO
+from app.models.do.planning import PlanningVersionDO
 from app.models.do.workspace import (
     OtherBudgetDO,
     UserPermissionDO,
@@ -156,23 +158,43 @@ class AdminRepository:
         return {department: sorted(sectors) for department, sectors in result.items()}
 
     async def assigned_budget_scopes_by_email(
-        self, emails: list[str],
+        self, emails: list[str], *, current_only: bool = False,
     ) -> dict[str, set[tuple[str, str]]]:
+        all_scopes, current_scopes = await self.assigned_budget_scope_sets_by_email(emails)
+        return current_scopes if current_only else all_scopes
+
+    async def assigned_budget_scope_sets_by_email(
+        self, emails: list[str],
+    ) -> tuple[dict[str, set[tuple[str, str]]], dict[str, set[tuple[str, str]]]]:
         if not emails:
-            return {}
+            return {}, {}
         email = func.lower(func.trim(BudgetDO.owner_email))
-        rows = await self.session.execute(
-            select(email, BudgetDO.department, BudgetDO.sector)
-            .where(
-                email.in_([value.strip().lower() for value in emails]),
-                BudgetDO.deleted_at.is_(None),
-            )
-            .distinct()
+        # Legacy rows and removed versions remain relevant to the existing
+        # identity lock but must not block changes to current business scope.
+        any_version = exists(select(1).where(
+            PlanningVersionDO.planning_year == BudgetDO.planning_year,
+        ))
+        removed_version = exists(select(1).where(
+            PlanningVersionDO.id == BudgetDO.planning_version_id,
+            PlanningVersionDO.deleted_at.is_not(None),
+        ))
+        is_current = or_(
+            and_(BudgetDO.planning_version_id.is_(None), ~any_version),
+            and_(BudgetDO.planning_version_id.is_not(None), ~removed_version),
         )
+        statement = select(email, BudgetDO.department, BudgetDO.sector, is_current).where(
+            email.in_([value.strip().lower() for value in emails]),
+            BudgetDO.deleted_at.is_(None),
+        )
+        rows = await self.session.execute(statement.distinct())
         result: dict[str, set[tuple[str, str]]] = {}
-        for owner_email, department, sector in rows:
-            result.setdefault(str(owner_email), set()).add((str(department), str(sector)))
-        return result
+        current: dict[str, set[tuple[str, str]]] = {}
+        for owner_email, department, sector, active in rows:
+            key, scope = str(owner_email), (str(department), str(sector))
+            result.setdefault(key, set()).add(scope)
+            if active:
+                current.setdefault(key, set()).add(scope)
+        return result, current
 
     async def user_has_budgets(self, email: str) -> bool:
         return bool(await self.session.scalar(select(self._budget_for_email(email.strip()))))

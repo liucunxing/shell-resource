@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import UTC, datetime
 
 import pytest
 from fastapi import HTTPException
@@ -13,6 +14,7 @@ from app.schemas.dto.workbench import (
     AdminConfigDTO,
     AdminUserProjectRemovalDTO,
     AdminUsersImportDTO,
+    AdminUserUpdateDTO,
 )
 from app.services.admin_service import AdminService
 from test_planning_workflow import act, prepare, submit, user
@@ -315,3 +317,47 @@ async def test_user_project_removal_previews_and_preserves_other_owners():
     assert (await session.get(BudgetDO, copy_id)).deleted_at is not None
     assert (await session.get(BudgetDO, other_id)).deleted_at is None
     await session.close()
+
+
+@pytest.mark.asyncio
+async def test_department_change_ignores_superseded_legacy_and_removed_versions():
+    session, planning, budgets = await prepare()
+    try:
+        owner = await session.scalar(
+            select(UserPermissionDO).where(UserPermissionDO.email == "a@example.com")
+        )
+        owner.department = ["MKT", "ICE"]
+        session.add_all([
+            UserPermissionDO(email="lead-mkt@example.test", display_name="MKT lead", role="lead",
+                             department=["MKT"], sector=["PCMO"], enabled=True),
+            UserPermissionDO(email="lead-ice@example.test", display_name="ICE lead", role="lead",
+                             department=["ICE"], sector=["PCMO"], enabled=True),
+            PlanningVersionDO(id="removed", name="Removed", planning_year=2027,
+                              published=True, open=False, revision=0,
+                              created_by="admin@example.com", deleted_at=datetime.now(UTC)),
+            BudgetDO(planning_version_id="removed", initiative_key="old-only", planning_year=2027,
+                     sector="PCMO", department="MKT", resource_type="MRD",
+                     initiative_name="Removed version project", owner_email=owner.email,
+                     plan_budget_amount=100, allocate_budget_amount=0, enabled=True,
+                     revision=0, status=0, input_source="TEST"),
+        ])
+        await session.commit()
+        active_owner_project = next(item for item in budgets if item.owner_email == owner.email)
+        other_project = next(item for item in budgets if item.owner_email != owner.email)
+        owner_id, active_id, other_id = owner.id, active_owner_project.id, other_project.id
+        admin = AdminService(session, planning.user)
+        payload = AdminUserUpdateDTO(
+            email=owner.email, display_name=owner.display_name, role="owner",
+            department=["ICE"], sector=["PCMO"], enabled=True,
+        )
+        with pytest.raises(HTTPException) as blocked:
+            await admin.update_user(owner_id, payload)
+        assert blocked.value.status_code == 409
+        (await session.get(BudgetDO, active_id)).deleted_at = datetime.now(UTC)
+        await session.commit()
+        result = await admin.update_user(owner_id, payload)
+        assert result["department"] == ["ICE"]
+        assert (await session.get(BudgetDO, 1)).deleted_at is None  # original legacy row
+        assert (await session.get(BudgetDO, other_id)).deleted_at is None
+    finally:
+        await session.close()
