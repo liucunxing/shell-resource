@@ -12,15 +12,25 @@ class AdminUserProjectRemovalDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version_id: str = Field(min_length=1, max_length=32)
     expected_revision: int = Field(ge=0)
-    departments: list[str] = Field(min_length=1, max_length=100)
+    departments: list[str] = Field(max_length=100)
     project_ids: list[int] = Field(max_length=5000)
-    scope: Literal["current", "all", "department_all"]
+    scope: Literal["current", "all", "department_all", "authorization"]
+    proposed_departments: list[str] | None = Field(default=None, max_length=100)
+    proposed_sectors: list[str] | None = Field(default=None, max_length=4)
+    proposed_enabled: bool | None = None
     preview: bool = True
     snapshot: str | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def validate_selection(self) -> "AdminUserProjectRemovalDTO":
-        if self.scope != "department_all" and not self.project_ids:
+        if self.scope == "authorization" and (
+            self.proposed_departments is None or self.proposed_sectors is None
+            or self.proposed_enabled is None
+        ):
+            raise ValueError("请提供修改后的授权范围")
+        if self.scope != "authorization" and not self.departments:
+            raise ValueError("请选择部门")
+        if self.scope not in {"department_all", "authorization"} and not self.project_ids:
             raise ValueError("请选择当前版本项目")
         if (len(set(self.project_ids)) != len(self.project_ids)
                 or any(i <= 0 for i in self.project_ids)):
@@ -133,8 +143,8 @@ class AdminUserDTO(BaseModel):
             raise ValueError("Owner 和部门负责人必须填写部门")
         if self.role in {"management", "admin"} and self.department:
             raise ValueError("管理层和管理员不填写部门")
-        if self.role == "owner" and len(self.sector) != 1:
-            raise ValueError("Owner 必须配置一条业务线")
+        if self.role == "owner" and not 1 <= len(self.sector) <= 4:
+            raise ValueError("Owner 必须配置一至四条业务线")
         if self.role == "lead" and not 1 <= len(self.sector) <= 4:
             raise ValueError("部门负责人必须配置一至四条业务线")
         if self.role == "management" and not 1 <= len(self.sector) <= 4:

@@ -24,8 +24,8 @@ describe("管理员人员部门选择", () => {
 });
 
 describe("管理员人员业务线选择", () => {
-  it("切换为 Owner 时只保留第一条业务线，切换为管理员时清空", () => {
-    expect(sectorAfterRoleChange("owner", ["PCMO", "CRTO"])).toEqual(["PCMO"]);
+  it("切换为 Owner 时保留业务线，切换为管理员时清空", () => {
+    expect(sectorAfterRoleChange("owner", ["PCMO", "CRTO"])).toEqual(["PCMO", "CRTO"]);
     expect(sectorAfterRoleChange("admin", ["PCMO"])).toEqual([]);
   });
 
@@ -44,7 +44,7 @@ describe("管理员人员业务线选择", () => {
   });
 
   it("Owner 点击业务线会直接切换为单选，负责人可切换多选", () => {
-    expect(toggleSectorSelection("owner", ["PCMO"], "CRTO")).toEqual(["CRTO"]);
+    expect(toggleSectorSelection("owner", ["PCMO"], "CRTO")).toEqual(["PCMO", "CRTO"]);
     expect(toggleSectorSelection("lead", ["PCMO"], "CRTO")).toEqual(["PCMO", "CRTO"]);
     expect(toggleSectorSelection("lead", ["PCMO", "CRTO"], "PCMO")).toEqual(["CRTO"]);
   });

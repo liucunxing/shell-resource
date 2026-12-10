@@ -115,8 +115,8 @@ export function parseAdminRows(kind, rows, context = {}) {
         fail("授权部门或Sector无效");
       if (["owner", "lead"].includes(role) && !user.department.length)
         fail("Owner和部门负责人须有授权部门");
-      if (role === "owner" && user.sector.length !== 1)
-        fail("Owner须配置一条授权Sector");
+      if (role === "owner" && (!user.sector.length || user.sector.length > 4))
+        fail("Owner须配置1至4条授权Sector");
       if (role === "lead" && (!user.sector.length || user.sector.length > 4))
         fail("部门负责人须配置1至4条授权Sector");
       if (role === "management" && (!user.sector.length || user.sector.length > 4))
@@ -279,7 +279,7 @@ export async function exportWorkbook(kind, context = {}) {
     ],
     [
       "授权范围",
-      "多值用英文逗号分隔。Owner需一条Sector；部门负责人需1至4条Sector。Owner范围必须被部门负责人覆盖。",
+      "多值用英文逗号分隔。Owner和部门负责人需1至4条Sector。Owner范围必须被各部门负责人覆盖。",
     ],
     [
       "所属组织",

@@ -79,7 +79,7 @@ V19 远端演练命令（默认回滚，显式 `--apply` 才提交；先配置�
 
 草稿进度迁移可单独使用 `scripts/verify_editor_state_pg.py --expected-database resource_dev --report .cache/editor-state-pg-rehearsal.json` 验证：仅复制预算表结构，在随机 schema 中写入合成草稿、运行迁移、核对旧值与 JSON 读写，随后回滚并验证清理；不升级业务 schema 或 Alembic revision，该脚本没有应用参数。
 
-脚本不注入真实用户或示例业务数据。首次使用前，维护 `data.user_permissions` 的 `email`（小写）、`display_name`、`role`、`department`、`sector`、`enabled`。角色为 `owner / lead / management / admin`；Owner 和负责人必须配置部门。Owner 的 `sector` 必须恰好一条，负责人可配置一至四条，管理层和管理员不配置业务线。管理员 API 只接受固定业务线 `PCMO / CRTO / B2B / OEM`。将既有预算的 `owner_email` 对应到真实启用 Owner。新预算可通过管理员 API 创建，Owner 必须与预算部门匹配。
+脚本不注入真实用户或示例业务数据。首次使用前，维护 `data.user_permissions` 的 `email`（小写）、`display_name`、`role`、`department`、`sector`、`enabled`。角色为 `owner / lead / management / admin`；Owner 和负责人必须配置部门，Owner、负责人和管理层可配置一至四条业务线，管理员不配置业务线。Owner 的业务线须被每个授权部门的启用负责人覆盖。管理员 API 只接受固定业务线 `PCMO / CRTO / B2B / OEM`。将既有预算的 `owner_email` 对应到真实启用 Owner。新预算可通过管理员 API 创建，Owner 必须与预算部门匹配。
 
 用户有独立 `affiliation_sector` / `affiliation_department` 与 `history_resources` 字段，分别表示所属组织和费用收窄配置，不能按授权范围猜填。费用权限为所属部门大类上限与部门、用户配置的交集，角色不扩权，缺有效归属不提供明细；历史账号需管理员维护真实归属。版本由管理员按业务日期创建、发布，勿将合成版本写入真实库。
 

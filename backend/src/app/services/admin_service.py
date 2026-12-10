@@ -137,23 +137,22 @@ class AdminService(WorkspaceService):
     ) -> None:
         identity_unchanged = payload.email == user.email.strip().lower() and all(
             getattr(payload, field) == getattr(user, field)
-            for field in ("display_name", "role", "enabled")
+            for field in ("display_name", "role")
         )
-        sector_allowed = user.role == "lead" or payload.sector == list(user.sector or [])
-        if identity_unchanged and sector_allowed:
+        if identity_unchanged:
             return
-        fields = (
-            "账号、姓名、角色和启用状态" if user.role == "lead"
-            else "账号、姓名、角色、业务线和启用状态"
-        )
         prefix = f"第 {row} 行，" if row is not None else ""
-        raise HTTPException(409, f"{prefix}该用户当前已有 Initiative 预算事项，{fields}已锁定")
+        raise HTTPException(
+            409, f"{prefix}该用户当前已有 Initiative 预算事项，账号、姓名、角色已锁定",
+        )
 
     @staticmethod
     def _validate_assigned_budget_scopes(
         payload: AdminUserDTO, assigned: set[tuple[str, str]], *, row: int | None = None,
     ) -> None:
         prefix = f"第 {row} 行，" if row is not None else ""
+        if not payload.enabled and assigned:
+            raise HTTPException(409, f"{prefix}不能停用仍有本人项目的用户，请先移除项目")
         missing_departments = sorted(
             {department for department, _ in assigned} - set(payload.department)
         )
@@ -161,7 +160,7 @@ class AdminService(WorkspaceService):
             raise HTTPException(
                 409, f"{prefix}不能移除仍有项目的部门（{'、'.join(missing_departments)}）",
             )
-        if payload.role == "lead":
+        if payload.role in {"lead", "owner"}:
             missing_sectors = sorted({sector for _, sector in assigned}.difference(payload.sector))
             if missing_sectors:
                 raise HTTPException(
@@ -283,12 +282,15 @@ class AdminService(WorkspaceService):
             user = await self.admin_repository.locked_user(user_id)
             if user is None:
                 raise HTTPException(404, "人员不存在")
-            if not set(payload.departments).issubset(departments(user.department)):
+            if payload.scope != "authorization" and not set(payload.departments).issubset(
+                departments(user.department)
+            ):
                 raise HTTPException(409, "人员授权部门已变化，请刷新后重试")
             budgets = list(await self.session.scalars(
                 select(BudgetDO).where(
                     func.lower(func.trim(BudgetDO.owner_email)) == user.email.strip().lower(),
-                    BudgetDO.department.in_(payload.departments),
+                    (BudgetDO.id.is_not(None) if payload.scope == "authorization"
+                     else BudgetDO.department.in_(payload.departments)),
                     BudgetDO.planning_version_id.is_not(None),
                     BudgetDO.deleted_at.is_(None),
                     BudgetDO.planning_version_id.in_(
@@ -302,7 +304,11 @@ class AdminService(WorkspaceService):
                        and budget.planning_version_id == payload.version_id]
             if len(sources) != len(payload.project_ids):
                 raise HTTPException(409, "项目负责人、部门或版本已变化，请刷新后重试")
-            if payload.scope == "department_all":
+            if payload.scope == "authorization":
+                targets = [b for b in owned if not payload.proposed_enabled
+                           or b.department not in (payload.proposed_departments or [])
+                           or b.sector not in (payload.proposed_sectors or [])]
+            elif payload.scope == "department_all":
                 targets = owned
             elif payload.scope == "all":
                 if any(not budget.initiative_key for budget in sources):
@@ -358,7 +364,13 @@ class AdminService(WorkspaceService):
                      "revision": budget.revision,
                      "versionRevision": by_id[budget.planning_version_id].revision}
                     for budget in targets if budget.planning_version_id is not None]
-            snapshot = hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False,
+            snapshot_data = data if payload.scope != "authorization" else {
+                "items": data, "departments": payload.proposed_departments,
+                "sectors": payload.proposed_sectors, "enabled": payload.proposed_enabled,
+                "previous_departments": departments(user.department),
+                "previous_sectors": list(user.sector or []), "previous_enabled": user.enabled,
+            }
+            snapshot = hashlib.sha256(json.dumps(snapshot_data, sort_keys=True, ensure_ascii=False,
                                                   separators=(",", ":")).encode()).hexdigest()
             if not payload.preview and payload.snapshot != snapshot:
                 raise HTTPException(409, "项目或版本已变化，请重新预览")
@@ -473,6 +485,7 @@ class AdminService(WorkspaceService):
         affected_departments = set(payload.department) | set(departments(previous_department))
         for department in sorted(affected_departments):
             users = list(await self.admin_repository.locked_enabled_users_by_department(department))
+            existing_uncovered = self._uncovered_owner_scopes(users)
             if replacing_user_id is not None:
                 users = [user for user in users if user.id != replacing_user_id]
             if include_payload and payload.enabled and department in payload.department:
@@ -491,6 +504,10 @@ class AdminService(WorkspaceService):
             }
             for owner in (user for user in users if user.role == "owner"):
                 uncovered = sorted(set(owner.sector or []) - lead_sectors)
+                if owner.id != replacing_user_id and owner.email != payload.email:
+                    uncovered = [sector for sector in uncovered if (
+                        owner.email.strip().lower(), department, sector
+                    ) not in existing_uncovered]
                 if uncovered:
                     raise HTTPException(
                         status_code=422,
