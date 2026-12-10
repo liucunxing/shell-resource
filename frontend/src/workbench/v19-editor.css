@@ -24,7 +24,7 @@
 }
 .editor-initiative-switcher [data-slot="native-select-wrapper"] { width: 100%; }
 .v19-allocation-actions { justify-content: flex-end; margin: 8px 0; flex-wrap: wrap; }
-@media (max-width: 800px) {
+@container workbench (max-width: 800px) {
   .v19-editor .page-heading { flex-direction: column; }
   .editor-initiative-switcher { width: 100%; flex-basis: auto; }
 }
@@ -119,7 +119,7 @@
   display: block;
 }
 .v19-editor .selected-roster-scroll {
-  max-height: 330px;
+  max-height: var(--workbench-table-max-height, 330px);
   overflow: auto;
 }
 .v19-editor .studio-selected-roster .panel-header {
@@ -232,7 +232,7 @@
   height: 32px;
 }
 .v19-editor .studio-wide-table {
-  max-height: 560px;
+  max-height: var(--workbench-table-max-height, 560px);
   overflow: auto;
 }
 .v19-editor .studio-wide-table table {
@@ -385,7 +385,7 @@
 .v19-editor .v19-scope-group-investment {
   background: #fff6dd !important;
 }
-@media (max-width: 900px) {
+@container workbench (max-width: 900px) {
   .v19-editor .studio-scope-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -399,7 +399,7 @@
     grid-template-columns: 1fr;
   }
 }
-@media (max-width: 600px) {
+@container workbench (max-width: 600px) {
   .v19-editor .page-heading h1 {
     font-size: 23px;
   }
@@ -828,7 +828,7 @@
 }
 
 .v19-editor .allocation-scroll {
-  max-height: min(540px, 65dvh);
+  max-height: var(--workbench-table-max-height, min(540px, 65dvh));
   isolation: isolate;
 }
 .v19-editor .allocation-scroll > [data-slot="table-container"] {
@@ -849,7 +849,7 @@
   background: #edf4f8;
   color: #003c88;
 }
-@media (max-width: 600px) {
+@container workbench (max-width: 600px) {
   .v19-editor .v19-allocation-table [data-column="actions"] {
     position: static;
     box-shadow: none;
@@ -901,7 +901,7 @@
 .v19-editor .v19-scope-review { table-layout: fixed; width: 2890px; min-width: 2890px; }
 .v19-editor .v19-scope-review tbody td:nth-child(4) { white-space: normal; overflow-wrap: anywhere; }
 /* Keep the selection and dealer columns together during horizontal scrolling. */
-@media (min-width: 641px) {
+@container workbench (min-width: 641px) {
   .v19-editor .v19-scope-review :is(thead tr:first-child, tbody tr) > :first-child {
     position: sticky;
     left: 0;

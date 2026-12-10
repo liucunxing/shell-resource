@@ -1,6 +1,8 @@
 import { isHistoricalOutput, wholeMetric } from "./metric-precision";
+import { catalogLabel } from "./organization-catalog";
 import E from "./engine.js";
-import { departmentExpenseFields, departmentExpenseLimit } from "./history-permissions";
+import { departmentExpenseFields, departmentHistoryResources } from "./history-permissions";
+import { SECTORS } from "./sectors.js";
 ("use strict");
 const esc = (v) =>
   String(v == null ? "" : v).replace(
@@ -27,6 +29,7 @@ function scope(state, identity) {
   const view = E.selectView(state, identity);
   const items = view.initiatives;
   const deps = Object.values(view.departments);
+  const departmentNames = E.departments(identity).map(key => catalogLabel(state.organizationCatalog, "departments", key));
   const published = deps.filter(
     (d) =>
       Number(d.publishedCount) > 0 ||
@@ -37,7 +40,7 @@ function scope(state, identity) {
   ).length;
   const basisLabel =
     identity.role === "management"
-      ? `各部门最新发布版本 · ${published}/3 部门已发布`
+      ? `各部门最新发布版本 · ${published}/${deps.length} 部门已发布`
       : identity.role === "admin"
         ? "全部项目当前工作稿 · 只读"
         : "当前工作方案 · 2027 规划";
@@ -50,11 +53,11 @@ function scope(state, identity) {
         : identity.role === "admin"
           ? "全公司当前分配"
           : identity.role === "owner"
-            ? `${E.departments(identity).join("、")} / ${identity.ownerId} 本人方案`
-            : E.departments(identity).join("、") + " 本部门",
+            ? `${departmentNames.join("、")} / ${identity.ownerId} 本人方案`
+            : departmentNames.join("、") + " 本部门",
     coverage: {
       published,
-      total: identity.role === "management" ? 3 : deps.length,
+      total: deps.length,
     },
   };
 }
@@ -79,8 +82,8 @@ function analytics(state, identity, dimension = "sector") {
         id,
         label:
           dimension === "initiative"
-            ? `${i.name} · ${i.sector} / ${i.resourceType} · ${i.id}`
-            : id,
+            ? `${i.name} · ${i.sector} / ${catalogLabel(state.organizationCatalog, "resources", i.resourceType)} · ${i.id}`
+            : dimension === "department" ? catalogLabel(state.organizationCatalog, "departments", id) : id,
         amount: 0,
         initiativeIds: [],
       });
@@ -116,9 +119,9 @@ function groupDetail(state, identity, dimension, id) {
     .map((i) => ({
       id: i.id,
       name: i.name,
-      department: i.department,
+      department: catalogLabel(state.organizationCatalog, "departments", i.department),
       sector: i.sector,
-      resourceType: i.resourceType,
+      resourceType: catalogLabel(state.organizationCatalog, "resources", i.resourceType),
       budget: i.budget,
       allocated: sum([i]),
     }));
@@ -203,10 +206,10 @@ function rawData(state, identity, data, tab) {
   const base = (i) => ({
     initiativeId: i.id,
     initiative: i.name,
-    department: i.department,
+    department: catalogLabel(state.organizationCatalog, "departments", i.department),
     ownerId: i.ownerId,
     sector: i.sector,
-    resourceType: i.resourceType,
+    resourceType: catalogLabel(state.organizationCatalog, "resources", i.resourceType),
   });
   if (tab === "allocations") {
     const dealerNames = new Map(
@@ -266,19 +269,22 @@ function rawData(state, identity, data, tab) {
     if (identity.role === "management") {
       const sectors = identity.sectors;
       if (Array.isArray(sectors) && sectors.length && new Set(sectors).size === sectors.length
-        && sectors.every(sector => ["PCMO", "CRTO", "B2B", "OEM"].includes(sector))) {
+        && sectors.every(sector => SECTORS.includes(sector))) {
         configured = resourceTypes;
         expenseScope = "按授权业务线";
       }
     } else if (["owner", "lead"].includes(identity.role)) {
-      configured = E.departments(identity.department).flatMap(departmentExpenseLimit);
+      configured = E.departments(identity.department).flatMap(department =>
+        departmentHistoryResources(state.historyResourcesByDepartment || {}, department),
+      );
       expenseScope = "按授权部门";
-    } else if (admin && ["PCMO", "CRTO", "B2B", "OEM"].includes(identity.affiliation_sector)
-      && ["MKT", "ICE", "CAPEX"].includes(identity.affiliation_department)) {
+    } else if (admin && SECTORS.includes(identity.affiliation_sector)
+      && identity.affiliation_department) {
       const limit = departmentExpenseFields(state.departmentResources || {}, identity.affiliation_sector, identity.affiliation_department);
       configured = identity.history_resources == null ? limit : limit.filter(field => identity.history_resources.includes(field));
-      expenseScope = identity.affiliation_sector + " / " + identity.affiliation_department;
+      expenseScope = identity.affiliation_sector + " / " + catalogLabel(state.organizationCatalog, "departments", identity.affiliation_department);
     }
+    if (Array.isArray(identity.historyExpenseResources)) configured = identity.historyExpenseResources;
     // API responses are already filtered. Never recreate an absent protected column.
     const resources = resourceTypes.filter(resource => configured.includes(resource)
       && (state.scenario !== "api" || data.dealers.some(dealer =>
@@ -304,8 +310,8 @@ function rawData(state, identity, data, tab) {
       ["yoyC32425", "2025 vs 2024 C3 YoY (%)"],
       ["totalInvestment2025", "2025 历史投资总额 (K$)"],
       ["totalInvestment2026Ytd", "2026 YTD 历史投资总额 (K$)"],
-      ...resources.map((r) => ["resource_" + r, "2025 " + r + " (K$)"]),
-      ...resources.map((r) => ["resource2026_" + r, "2026 YTD " + r + " (K$)"]),
+      ...resources.map((r) => ["resource_" + r, "2025 " + catalogLabel(state.organizationCatalog, "resources", r) + " (K$)"]),
+      ...resources.map((r) => ["resource2026_" + r, "2026 YTD " + catalogLabel(state.organizationCatalog, "resources", r) + " (K$)"]),
       ["yield", "Yield"],
     ]);
     model.rows = data.dealers.map((d) => {
@@ -334,7 +340,7 @@ function rawData(state, identity, data, tab) {
       "2024、2025 为全年；2026 为 YTD 累计，不默认同比或年化。",
       "Yield 向所有角色只读开放，仅在 C3 与完整历史投资总额均大于 0 时计算比值，不转换为百分比。",
       "经销商范围由服务端业务授权确定；历史投资总额、Vol、C3、Yield 为公共参考指标。",
-      "SP&A 使用全部历史合计，暂不按部门拆分。",
+      `${catalogLabel(state.organizationCatalog, "resources", "SP&A")} 使用全部历史合计，暂不按部门拆分。`,
       "最高管理层可查看授权业务线内全部费用大类，Owner 和部门负责人按授权部门查看对应费用大类。",
     );
   }

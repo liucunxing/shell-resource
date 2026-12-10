@@ -1,7 +1,10 @@
 import { AdminLegendColors } from "./AdminLegendColors";
+import { DealerMasterData } from "./DealerMasterData";
 import { DepartmentLabel, useLegendColors } from "../LegendColors";
 import { Card } from "../../components/ui/card";
 import { wholeMetric } from "../domain/metric-precision";
+import { catalogOptions } from "../domain/organization-catalog.js";
+import { SECTORS } from "../domain/sectors.js";
 import {
   Table,
   TableHeader,
@@ -114,8 +117,11 @@ export function StudioConfiguration({ thresholds = false }) {
       <AdminLegendColors />
       <OrganizationReferencePanels
         metadata={metadata}
+        catalog={state.organizationCatalog}
         items={view?.initiatives || []}
         dealers={data?.dealers || []}
+        ytdCutoffMonth={state.ytdCutoffMonth}
+        budgetReasons={state.budgetReasons}
       />
       <Card className="panel studio-admin-panel gap-4 p-4">
         <h2>历史投资汇率</h2>
@@ -290,46 +296,32 @@ export function StudioConfiguration({ thresholds = false }) {
   );
 }
 
-function OrganizationReferencePanels({ metadata, items, dealers }) {
+function OrganizationReferencePanels({ metadata, catalog, items, dealers, ytdCutoffMonth, budgetReasons }) {
   const { resourceColor } = useLegendColors();
   const groups = [
-    ["Sector", "sector", ["PCMO", "B2B", "CRTO", "OEM"]],
-    ["Department", "department", ["MKT", "ICE", "CAPEX"]],
-    ["资源大类", "resourceType", ["ICE Rebate", "MRD", "SP&A", "Capex"]],
+    ["Sector", "sector", [...new Set([...SECTORS, ...items.map(item => item.sector).filter(Boolean)])]
+      .map(key => ({ key, label: key }))],
+    ["Department", "department", catalogOptions(catalog, "departments", items.map(item => item.department))],
+    ["资源大类", "resourceType", catalogOptions(catalog, "resources", items.map(item => item.resourceType))],
   ];
-  const sdCounts = new Map();
-  const dealerKeys = new Set();
-  for (const dealer of dealers) {
-    const key = `${dealer.sector}:${dealer.id}`;
-    if (dealerKeys.has(key)) continue;
-    dealerKeys.add(key);
-    const sd = dealer.sd || "未提供 SD";
-    sdCounts.set(sd, (sdCounts.get(sd) || 0) + 1);
-  }
   return (
     <>
       <div className="v19-org-grid">
-        {groups.map(([title, key, defaults]) => (
+        {groups.map(([title, key, options]) => (
           <Card className="panel studio-admin-panel" key={key}>
             <div className="panel-header">
               <h2>{title}</h2>
             </div>
             <div className="v19-org-values">
-              {[
-                ...new Set([
-                  ...defaults,
-                  ...items.map((item) => item[key]).filter(Boolean),
-                ]),
-              ].map((value) => (
+              {options.map(({ key: value, label }) => (
                 <div key={value}>
-                  <span>{key === "department" ? <DepartmentLabel name={value} /> : key === "resourceType" ? <span className="legend-department-label"><i aria-hidden="true" style={{ background: resourceColor(value) }} />{value}</span> : value}</span>
+                  <span>{key === "department" ? <DepartmentLabel name={value} /> : key === "resourceType" ? <span className="legend-department-label"><i aria-hidden="true" style={{ background: resourceColor(value) }} />{label}</span> : label}</span>
                   <small>
                     {wholeMetric(items.filter((item) => item[key] === value).length)} 个项目
                   </small>
                 </div>
               ))}
             </div>
-            <p className="small-text muted">当前业务字典 · 只读</p>
           </Card>
         ))}
       </div>
@@ -363,22 +355,7 @@ function OrganizationReferencePanels({ metadata, items, dealers }) {
           Yield。
         </p>
       </Card>
-      <Card className="panel studio-admin-panel">
-        <div className="panel-header">
-          <h2>经销商主数据（只读）</h2>
-        </div>
-        <div className="v19-org-values">
-          {[...sdCounts].map(([sd, count]) => (
-            <div key={sd}>
-              <span>{sd}</span>
-              <small>{wholeMetric(count)} 家</small>
-            </div>
-          ))}
-        </div>
-        <p className="small-text muted">
-          当前已加载数据范围，共 {wholeMetric(dealerKeys.size)} 家；不代表完整主数据覆盖。
-        </p>
-      </Card>
+      <DealerMasterData dealers={dealers} items={items} ytdCutoffMonth={ytdCutoffMonth} budgetReasons={budgetReasons} />
     </>
   );
 }

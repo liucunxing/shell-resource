@@ -324,7 +324,7 @@ async def delete_admin_user(
     return success(await _admin_service(session, user).delete_user(user_id))
 
 
-@router.put("/admin/config", response_model=ApiResponse[dict], summary="更新原因字典和指引")
+@router.put("/admin/config", response_model=ApiResponse[dict], summary="更新组织目录等工作区配置")
 async def put_admin_config(
     payload: AdminConfigDTO,
     session: Annotated[AsyncSession, Depends(get_db_session)],

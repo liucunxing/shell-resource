@@ -20,6 +20,8 @@ it("compares actual authorization while ignoring local normalization and orderin
   expect(identityScopeKey(identity)).toBe(identityScopeKey({ ...identity, apiMode: true, sectors: ["OEM", "PCMO"] }));
   expect(identityScopeKey(identity)).not.toBe(identityScopeKey({ ...identity, sectors: ["PCMO"] }));
   expect(identityScopeKey(identity)).not.toBe(identityScopeKey({ ...identity, history_resources: [] }));
+  const owner = { ...identity, role: "owner", department: ["MKT"], historyExpenseResources: ["MRD"] };
+  expect(identityScopeKey(owner)).not.toBe(identityScopeKey({ ...owner, historyExpenseResources: ["Capex"] }));
 });
 
 

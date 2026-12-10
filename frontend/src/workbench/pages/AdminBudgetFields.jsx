@@ -5,23 +5,25 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "../../components/ui/native-select";
+import { catalogOptions } from "../domain/organization-catalog";
 import E from "../domain/engine.js";
+import { SECTORS } from "../domain/sectors.js";
 
-const resources = ["MRD", "SP&A", "ICE Rebate", "Capex"];
-export const budgetSectors = ["PCMO", "CRTO", "B2B", "OEM"];
+export const budgetSectors = SECTORS;
 
-export function budgetForm(item) {
+export function budgetForm(item, catalog) {
+  const resources = catalogOptions(catalog, "resources");
   return {
     name: item?.name || "",
     sector: item?.sector || "PCMO",
-    resourceType: item?.resourceType || "MRD",
-    department: item?.department || "MKT",
+    resourceType: item?.resourceType || (resources.find(entry => entry.key === "MRD") || resources[0])?.key || "",
+    department: item?.department || catalogOptions(catalog, "departments")[0]?.key || "",
     ownerId: item?.ownerId || "",
     budget: item ? String(item.budget) : "",
   };
 }
 
-export function budgetPayload(form, apiMode) {
+export function budgetPayload(form, apiMode, catalog) {
   if (!form.budget.trim()) throw Error("预算不能为空。");
   if (!budgetSectors.includes(form.sector))
     throw Error("业务线必须为 PCMO、CRTO、B2B 或 OEM。");
@@ -30,7 +32,7 @@ export function budgetPayload(form, apiMode) {
     sector: form.sector.trim(),
     department: form.department.trim(),
     resourceType:
-      resources.find(
+      catalogOptions(catalog, "resources").map(entry => entry.key).find(
         (value) =>
           value.toLowerCase() === form.resourceType.trim().toLowerCase(),
       ) || form.resourceType.trim(),
@@ -45,6 +47,7 @@ export function AdminBudgetFields({
   users,
   apiMode,
   disabled,
+  catalog,
 }) {
   const set = (key, next) => onChange({ ...value, [key]: next });
   const owners = apiMode
@@ -53,15 +56,8 @@ export function AdminBudgetFields({
           user.enabled !== false && E.hasDepartment(user, value.department),
       )
     : [1, 2].map((number) => ({ email: `${value.department}-${number}` }));
-  const departments = [
-    ...new Set([
-      "MKT",
-      "ICE",
-      "CAPEX",
-      ...users.flatMap((user) => E.departments(user)),
-      value.department,
-    ]),
-  ].filter(Boolean);
+  const departments = catalogOptions(catalog, "departments", value.department);
+  const resources = catalogOptions(catalog, "resources", value.resourceType);
   return (
     <fieldset disabled={disabled} style={{ border: 0, padding: 0, margin: 0 }}>
       <Label className="form-field">
@@ -89,8 +85,8 @@ export function AdminBudgetFields({
           value={value.resourceType}
           onChange={(event) => set("resourceType", event.target.value)}
         >
-          {resources.map((resource) => (
-            <NativeSelectOption key={resource}>{resource}</NativeSelectOption>
+          {resources.map(({ key, label }) => (
+            <NativeSelectOption key={key} value={key}>{label}</NativeSelectOption>
           ))}
         </NativeSelect>
       </Label>
@@ -102,9 +98,9 @@ export function AdminBudgetFields({
             onChange({ ...value, department: event.target.value, ownerId: "" })
           }
         >
-          {departments.map((department) => (
-            <NativeSelectOption key={department}>
-              {department}
+          {departments.map(({ key, label }) => (
+            <NativeSelectOption key={key} value={key}>
+              {label}
             </NativeSelectOption>
           ))}
         </NativeSelect>

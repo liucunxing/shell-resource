@@ -1,8 +1,10 @@
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
+from hashlib import md5
 from typing import cast
 
-from sqlalchemy import Table, delete, exists, func, insert, select
+from sqlalchemy import Table, delete, exists, func, insert, literal, select, true, union
+from sqlalchemy.exc import MultipleResultsFound
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -17,6 +19,7 @@ from app.models.do.workspace import (
     WorkspaceConfigDO,
     WorkspacePublicationDO,
 )
+from app.schemas.dto.organization_catalog import OrganizationCatalog
 
 
 class WorkspaceRepository:
@@ -36,6 +39,18 @@ class WorkspaceRepository:
         )
         permission = (await self.session.scalars(statement)).one_or_none()
         return permission if permission is not None and permission.enabled else None
+
+    async def email_for_md5(self, digest: str) -> str | None:
+        emails = await self.session.scalars(select(UserPermissionDO.email))
+        matches = [
+            email for email in emails
+            if md5(
+                email.strip().lower().encode("utf-8"), usedforsecurity=False
+            ).hexdigest() == digest
+        ]
+        if len(matches) > 1:
+            raise MultipleResultsFound
+        return matches[0] if matches else None
 
     async def list_users(self) -> list[UserPermissionDO]:
         return list(
@@ -122,6 +137,19 @@ class WorkspaceRepository:
         if budget_ids:
             for model in (BudgetDistributorDO, OtherBudgetDO):
                 await self.session.execute(delete(model).where(model.budget_id.in_(budget_ids)))
+
+    async def latest_draft_save_revisions(self, budget_ids: list[int]) -> dict[int, int]:
+        if not budget_ids:
+            return {}
+        latest = (select(func.max(BudgetChangeLogDO.id).label("id"))
+                  .where(BudgetChangeLogDO.budget_id.in_(budget_ids),
+                         BudgetChangeLogDO.operation_type == "DRAFT_SAVE")
+                  .group_by(BudgetChangeLogDO.budget_id).subquery())
+        logs = await self.session.scalars(
+            select(BudgetChangeLogDO).join(latest, BudgetChangeLogDO.id == latest.c.id)
+        )
+        return {log.budget_id: revision for log in logs
+                if isinstance((revision := (log.after_data or {}).get("revision")), int)}
 
     @staticmethod
     def _publication_since_reset() -> ColumnElement[bool]:
@@ -259,6 +287,29 @@ class WorkspaceRepository:
                 )
             )
         return list((await self.session.scalars(statement)).all())
+
+    async def organization_catalog(self, config: WorkspaceConfigDO | None) -> OrganizationCatalog:
+        stored = (config.reference or {}).get("organizationCatalog") if config else None
+        if stored is not None:
+            return OrganizationCatalog.model_validate(stored)
+        # Installations predating the catalog can have extra department or project keys.
+        # Bootstrap from distinct keys across versions and permissions in one round trip.
+        if self.session.get_bind().dialect.name == "sqlite":
+            scope = func.json_each(UserPermissionDO.department).table_valued("value")
+            scopes = select(literal("departments"), scope.c.value).select_from(
+                UserPermissionDO).join(scope, true())
+        else:
+            scopes = select(literal("departments"), func.unnest(UserPermissionDO.department))
+        rows = await self.session.execute(union(
+            select(literal("departments"), BudgetDO.department),
+            select(literal("resources"), BudgetDO.resource_type),
+            select(literal("departments"), UserPermissionDO.affiliation_department), scopes,
+        ))
+        legacy: dict[str, set[str]] = {"departments": set(), "resources": set()}
+        for group, key in rows:
+            if isinstance(group, str) and isinstance(key, str) and key:
+                legacy[group].add(key)
+        return OrganizationCatalog.initial(legacy)
 
     async def config(self) -> WorkspaceConfigDO | None:
         return await self.session.get(WorkspaceConfigDO, 1)

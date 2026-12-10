@@ -92,6 +92,17 @@ it.each(["lead", "management"])("updates the authorized %s view only when a revi
   expect(render().state.initiatives[0].rows[0].amount).toBe(98);
 });
 
+it("follows the open workspace without a business version selector", async () => {
+  const current = { ...version, id: "202702", revision: 1 };
+  harness.versions.mockResolvedValue([current, { ...version, open: false }]);
+  harness.workspace.mockResolvedValue(payload(current));
+  startLiveView();
+  await vi.advanceTimersByTimeAsync(10000);
+
+  expect(harness.workspace).toHaveBeenCalledExactlyOnceWith("");
+  expect(render().state.currentVersionId).toBe(current.id);
+});
+
 it("keeps the edited amount and original save precondition after another user's update", async () => {
   harness.context.mutate(state => {
     state.initiatives[0].revision++;
@@ -106,6 +117,34 @@ it("keeps the edited amount and original save precondition after another user's 
   expect(render().state.initiatives[0].rows[0].amount).toBe(45);
   await harness.context.saveDraft("1");
   expect(harness.save).toHaveBeenCalledWith("1", expect.objectContaining({ rows: [{ dealerId: "D1", amount: 45 }] }), 7);
+});
+
+it("refreshes narrowed history without discarding an open allocation edit", async () => {
+  const original = structuredClone(payload());
+  original.identity.historyExpenseResources = ["MRD", "Capex"];
+  original.data.dealers[0].history = { resources2025: { MRD: 15, Capex: 40 } };
+  harness.workspace.mockResolvedValue(original);
+  await harness.context.refresh();
+  render().navigate("editor", "1");
+  render().mutate(state => { state.initiatives[0].rows[0].amount = 42; });
+  harness.workspace.mockClear();
+  harness.versions.mockResolvedValue([version]);
+
+  const revised = structuredClone(original);
+  revised.identity.historyExpenseResources = ["MRD"];
+  revised.data.dealers[0].history.resources2025 = { MRD: 15 };
+  harness.workspace.mockResolvedValue(revised);
+  harness.identity.mockResolvedValue(revised.identity);
+  startLiveView();
+  await vi.advanceTimersByTimeAsync(10000);
+
+  const context = render();
+  expect(context.identity.historyExpenseResources).toEqual(["MRD"]);
+  expect(context.data.dealers[0].history.resources2025).toEqual({ MRD: 15 });
+  expect(context.state.initiatives[0].rows[0].amount).toBe(42);
+  expect(context.dirtyIds.has("1")).toBe(true);
+  expect(context.page).toBe("editor");
+  expect(context.initiativeId).toBe("1");
 });
 
 it("replaces unsaved edits after an admin reset and saves against the new revision", async () => {

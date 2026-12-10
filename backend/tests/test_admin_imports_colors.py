@@ -170,3 +170,26 @@ def test_import_and_color_validation():
             AdminConfigDTO(expected_revision=0, legendColors=value)
     with pytest.raises(ValidationError):
         AdminUsersImportDTO(expected_revision="a" * 64, items=[person(), person()])
+
+
+@pytest.mark.asyncio
+async def test_import_skips_unchanged_items_and_accepts_empty_reason():
+    session, service, budgets = await prepare()
+    budget = budgets[0]
+    item = dict(id=budget.id, name=budget.initiative_name, sector=budget.sector,
+                department=budget.department, resourceType=budget.resource_type,
+                ownerId=budget.owner_email, budget=budget.plan_budget_amount,
+                enabled=budget.enabled)
+    version = await session.get(PlanningVersionDO, "202701")
+    revision, budget_revision = version.revision, budget.revision
+    result = await service.import_initiatives("202701", VersionInitiativesImportDTO(
+        expected_revision=revision, items=[item], preview=False,
+    ))
+    assert result["version"]["revision"] == revision
+    assert (await session.get(BudgetDO, budget.id)).revision == budget_revision
+    result = await service.import_initiatives("202701", VersionInitiativesImportDTO(
+        expected_revision=revision, items=[{**item, "budget": item["budget"] + 1}], preview=False,
+    ))
+    assert result["version"]["revision"] == revision + 1
+    assert (await session.get(BudgetDO, budget.id)).revision == budget_revision + 1
+    await session.close()

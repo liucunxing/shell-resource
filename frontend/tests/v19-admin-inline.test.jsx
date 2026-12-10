@@ -14,14 +14,17 @@ const row = {
 describe("V19 inline configuration currency and validation", () => {
   it("identifies the project and missing field so the editor can focus it", () => {
     try {
-      initiativePayload({ ...row, reason: "" });
+      initiativePayload({ ...row, ownerId: "" });
     } catch (error) {
       expect(error.message).toContain("测试项目");
-      expect(error.message).toContain("变化原因");
-      expect(error.field).toBe("reason");
+      expect(error.message).toContain("Owner");
+      expect(error.field).toBe("ownerId");
       return;
     }
-    throw new Error("Missing reason was accepted");
+    throw new Error("Missing Owner was accepted");
+  });
+  it.each([undefined, "", " ", " 调整预算 "])("normalizes an optional reason: %j", (reason) => {
+    expect(initiativePayload({ ...row, reason }).reason).toBe(reason?.trim() ?? "");
   });
   it("submits integer yuan unchanged rather than converting from wan", () => {
     expect(initiativePayload(row).budget).toBe(123456);
@@ -37,7 +40,6 @@ describe("V19 inline configuration currency and validation", () => {
     { budget: "invalid" },
     { budget: "" },
     { budget: null },
-    { reason: " " },
     { ownerId: " " },
     { name: " " },
   ])("rejects invalid changes before any request", (patch) => {

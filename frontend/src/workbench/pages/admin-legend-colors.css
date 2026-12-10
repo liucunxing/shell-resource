@@ -25,3 +25,25 @@
 .legend-color-error {
   color: #c62828;
 }
+.catalog-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.catalog-add-entry {
+  align-items: end;
+  margin-top: 12px;
+}
+.catalog-add-entry label {
+  display: grid;
+  gap: 5px;
+}
+.history-permission-table :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.history-permission-table :is(th, td):not(:first-child) {
+  text-align: center;
+}

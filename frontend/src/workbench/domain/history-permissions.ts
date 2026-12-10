@@ -7,6 +7,12 @@ export function departmentExpenseLimit(department?: string | null): string[] {
   return [...(DEPARTMENT_LIMITS[key] || [])];
 }
 
+export function departmentHistoryResources(
+  mapping: Record<string, string[]>, department: string,
+): string[] {
+  return Object.hasOwn(mapping, department) ? mapping[department] : departmentExpenseLimit(department);
+}
+
 export function departmentExpenseFields(
   mapping: Record<string, string[]>, sector: string, department: string,
 ): string[] {

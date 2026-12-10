@@ -27,6 +27,7 @@ import { compareVersionGroups } from "../domain/portfolio-analytics.js";
 import { identityScopeKey } from "../identity-scope";
 import { submittedVersionItems } from "../domain/version-baseline.js";
 import { filterManagementItems } from "../domain/management-filters.js";
+import { catalogLabel } from "../domain/organization-catalog.js";
 
 const money = (value) => value == null ? "不可比较" : wholeMetric(Number(value));
 export function VersionComparison({ executive, filters }) {
@@ -72,21 +73,25 @@ export function VersionComparison({ executive, filters }) {
     } });
   }, [left, right, identityScopeKey(identity), leftRevision, rightRevision]);
   const rows = useMemo(
-    () =>
-      result
-        ? compareVersionGroups(
-            filterManagementItems(result.current, filters),
-            filterManagementItems(result.previous, filters),
-            [],
-            dimension,
-            { requireConfirmed: executive },
-          )
-        : [],
-    [result, dimension, executive, filters],
+    () => {
+      if (!result) return [];
+      const compared = compareVersionGroups(
+        filterManagementItems(result.current, filters),
+        filterManagementItems(result.previous, filters),
+        [],
+        dimension,
+        { requireConfirmed: executive },
+      );
+      const group = { department: "departments", resourceType: "resources" }[dimension];
+      return group ? compared.map(row => ({
+        ...row, name: catalogLabel(state.organizationCatalog, group, row.key),
+      })) : compared;
+    },
+    [result, dimension, executive, filters, state.organizationCatalog],
   );
   const showOwner = executive && dimension === "initiative";
   const filtered = rows.filter(row =>
-    `${row.name || row.key} ${showOwner ? row.owner || "" : ""}`.toLowerCase().includes(query.toLowerCase()),
+    `${row.name || row.key} ${dimension === "initiative" ? "" : row.key} ${showOwner ? row.owner || "" : ""}`.toLowerCase().includes(query.toLowerCase()),
   );
   const pages = Math.max(1, Math.ceil(filtered.length / 20));
   const currentPage = Math.min(page, pages);

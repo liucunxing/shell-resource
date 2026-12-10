@@ -1,3 +1,4 @@
+import { catalogKeyIndex, catalogOptions, organizationCatalog, resolveCatalogKey } from "./organization-catalog.js";
 import engine from "./engine.js";
 const excelLibrary = async () => (await import("exceljs")).default;
 ("use strict");
@@ -10,8 +11,6 @@ const HEADERS = [
   "邮箱",
   "预算金额",
 ];
-const RESOURCE_TYPES = ["MRD", "SP&A", "ICE Rebate", "Capex"];
-const canonicalResource = (value) => RESOURCE_TYPES.find(type => type.toLowerCase() === value.toLowerCase()) || value;
 const tickets = new WeakMap();
 const json = (value) => JSON.stringify(value);
 const clone = (value) => JSON.parse(json(value));
@@ -24,6 +23,7 @@ function scope(state) {
     final: state.final,
     budgetReasons: state.budgetReasons,
     departments: state.departments,
+    organizationCatalog: state.organizationCatalog,
     initiatives: state.initiatives.map((i) => [
       i.id,
       i.name,
@@ -58,7 +58,7 @@ async function exportWorkbook(state, identity) {
     ["字段", "内容"],
     [
       "部门与资源类型",
-      "资源类型可选择 MRD、SP&A、ICE Rebate 或 Capex，与部门独立配置；Owner 必须属于项目所在部门。",
+      `资源类型可选择 ${catalogOptions(state.organizationCatalog, "resources").map(entry => entry.label).join("、")}，与部门独立配置。Owner 必须属于项目所在部门。`,
     ],
     [
       "发布规则",
@@ -193,13 +193,16 @@ async function previewImport(buffer, state, identity, users = []) {
         add(`模板说明第 ${index + 2} 行应为“${label}”。`);
     },
   );
-  const byBusinessKey = new Map(
-      initial.initiatives.map((i) => [
-        json([i.sector, i.department, canonicalResource(i.resourceType), i.name]),
-        i,
-      ]),
-    ),
-    seen = new Set();
+  const catalog = organizationCatalog(state.organizationCatalog);
+  const resources = catalogKeyIndex(catalog, "resources");
+  const departments = catalogKeyIndex(catalog, "departments");
+  const byBusinessKey = new Map();
+  const seen = new Set();
+  for (const item of initial.initiatives) {
+    const key = json([item.sector, item.department, resolveCatalogKey(resources, item.resourceType), item.name]);
+    if (!byBusinessKey.has(key)) byBusinessKey.set(key, []);
+    byBusinessKey.get(key).push(item);
+  }
   const text = (value) =>
     typeof value === "string" || typeof value === "number"
       ? String(value).trim()
@@ -245,8 +248,8 @@ async function previewImport(buffer, state, identity, users = []) {
     const item = {
       name: text(cells[0]),
       sector: text(cells[1]),
-      resourceType: canonicalResource(text(cells[2])),
-      department: text(cells[3]),
+      resourceType: resolveCatalogKey(resources, text(cells[2])),
+      department: resolveCatalogKey(departments, text(cells[3])),
       ownerId: identity.apiMode ? text(cells[4]).toLowerCase() : text(cells[4]),
       budget: parseBudget(cells[5]),
     };
@@ -254,21 +257,33 @@ async function previewImport(buffer, state, identity, users = []) {
       add(`第 ${r} 行：Initiative 名称不能为空且最多 255 个字符。`);
     if (!item.sector || item.sector.length > 32)
       add(`第 ${r} 行：Sector 不能为空且最多 32 个字符。`);
-    if (!RESOURCE_TYPES.includes(item.resourceType))
-      add(`第 ${r} 行：资源类型必须为 MRD、SP&A、ICE Rebate 或 Capex。`);
+
     if (!item.department || item.department.length > 32)
       add(`第 ${r} 行：部门不能为空且最多 32 个字符。`);
     validateOwner(r, item, item.ownerId);
     if (!engine.validMoney(item.budget))
       add(`第 ${r} 行：预算须为非负金额，最多两位小数，不能为空。`);
     const key = json([item.sector, item.department, item.resourceType, item.name]);
-    if (seen.has(key)) {
+    let matches = byBusinessKey.get(key) ?? [];
+    if (matches.length > 1) {
+      matches = matches.filter(existing => existing.resourceType === text(cells[2]));
+      if (matches.length !== 1) {
+        add(`第 ${r} 行：多个已有项目匹配此资源类型，请保留导出的原资源编码。`);
+        return;
+      }
+    }
+    const i = matches[0];
+    const rowKey = i ? `id:${i.id}` : key;
+    if (seen.has(rowKey)) {
       add(`第 ${r} 行：同部门、Sector 和资源类型下 Initiative 名称重复。`);
       return;
     }
-    seen.add(key);
-    const i = byBusinessKey.get(key);
+    seen.add(rowKey);
     if (!i) {
+      if (!catalog.resources.some(entry => entry.enabled && entry.key === item.resourceType))
+        add(`第 ${r} 行：资源类型必须为当前启用的资源大类。`);
+      if (!catalog.departments.some(entry => entry.enabled && entry.key === item.department))
+        add(`第 ${r} 行：请选择当前启用的部门。`);
       out.creates.push({ ...item, row: r });
       return;
     }

@@ -1,3 +1,4 @@
+import { useOrganizationLabels } from "../OrganizationLabels";
 import { wholeMetric } from "../domain/metric-precision";
 import { hasRsm, scopeHasRsm } from "../domain/organization-display";
 import { DealerDetailButton } from "../DealerDetailAccess";
@@ -55,11 +56,12 @@ export function V19DealerDetails({
     [detail, setDetail] = useState(null);
   const wrap = useRef(null),
     rows = dealerDetailRows(items, dealers, basis, period);
+  const { resourceName } = useOrganizationLabels();
   const expenses = EXPENSE_COLUMN_ORDER.filter((type) =>
     rows.some((row) => Object.hasOwn(row.resources, type)),
   );
   const showRsm = scopeHasRsm(items);
-  const groups = allocationColumnGroups(expenses, false, false, showRsm).map(group => ({ ...group, columns: group.columns.flatMap(column => column[0] === "name" ? [column, ["code", "经销商编码"]] : [column]) })),
+  const groups = allocationColumnGroups(expenses, false, false, showRsm, resourceName).map(group => ({ ...group, columns: group.columns.flatMap(column => column[0] === "name" ? [column, ["code", "经销商编码"]] : [column]) })),
     columns = groups.flatMap((group) => group.columns);
   const read = (row, key) =>
     key === "rsm" && !hasRsm(row.sector)

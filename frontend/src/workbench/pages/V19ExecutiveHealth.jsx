@@ -1,3 +1,4 @@
+import { useOrganizationLabels } from "../OrganizationLabels";
 import { wholeMetric } from "../domain/metric-precision";
 import { useLegendColors } from "../LegendColors";
 import { MetricHelp } from "./MetricHelp";
@@ -126,6 +127,7 @@ export function V19ExecutiveHealth({
   filters = {},
 }) {
   const { resourceColor } = useLegendColors();
+  const { resourceName } = useOrganizationLabels();
   const [period, setPeriod] = useState("2025"),
     [basis, setBasis] = useState("c3"),
     [detail, setDetail] = useState(null);
@@ -170,7 +172,7 @@ export function V19ExecutiveHealth({
   const openCategory = (group) =>
     setDetail({
       kind: "category",
-      name: `${group.type} · Initiative 集中度`,
+      name: `${resourceName(group.type)} · Initiative 集中度`,
       resourceType: group.type,
     });
   return (
@@ -237,7 +239,7 @@ export function V19ExecutiveHealth({
                 onClick={() => openCategory(group)}
               >
                 <i style={{ background: resourceColor(group.type) }} />
-                <b>{group.type}</b>
+                <b>{resourceName(group.type)}</b>
                 <span>
                   投资金额最多的 Top {group.worst.topPercent}% 经销商（
                   {wholeMetric(group.worst.n)} 家）：
@@ -273,7 +275,7 @@ export function V19ExecutiveHealth({
                 onClick={() => openCategory(group)}
               >
                 <i style={{ background: resourceColor(group.type) }} />
-                <b>{group.type}</b>
+                <b>{resourceName(group.type)}</b>
                 <span>
                   大类叠加未超过关注阈值，其中{" "}
                   <AnalysisValue tone="alert">
@@ -312,7 +314,7 @@ export function V19ExecutiveHealth({
                         className="v19-color-dot"
                         style={{ background: resourceColor(group.type) }}
                       />
-                      {group.type}
+                      {resourceName(group.type)}
                     </Button>
                     <small>
                       已分配 {wholeMetric(group.amount)} 元 ·{" "}
@@ -338,7 +340,7 @@ export function V19ExecutiveHealth({
                       rows={group.rows}
                       basis={basis}
                       onSelect={(top) =>
-                        openTop(group.rows, group.type, top, group.included)
+                        openTop(group.rows, resourceName(group.type), top, group.included)
                       }
                     />
                     <TopRows
@@ -346,7 +348,7 @@ export function V19ExecutiveHealth({
                       basis={basis}
                       thresholds={thresholds}
                       onSelect={(top) =>
-                        openTop(group.rows, group.type, top, group.included)
+                        openTop(group.rows, resourceName(group.type), top, group.included)
                       }
                     />
                   </div>

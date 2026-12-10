@@ -7,6 +7,7 @@
   --line: #cbd7e2;
   --canvas: #e9edf0;
   --radius: 7px;
+  --workbench-canvas-width: 1600px;
 }
 body {
   background: #e9edf0;
@@ -16,10 +17,33 @@ body {
     "微软雅黑",
     sans-serif;
 }
+/* Shared width queries fall back to the visible frame for portaled controls. */
+body,
+#root {
+  container: workbench / inline-size;
+}
+/* The workbench owns one canvas whether it is standalone or framed. Reserve
+   scrollbar space so later overflow cannot narrow the opening measurement. */
+html:has(#root > .v19-fidelity-shell) {
+  background: var(--canvas);
+  scrollbar-gutter: stable;
+}
+#root:has(> .v19-fidelity-shell) {
+  inline-size: var(--workbench-canvas-width);
+  margin-inline: auto;
+  zoom: var(--workbench-frame-scale, 1);
+}
+.v19-fidelity-shell .planning-versions-scroll .table-sort-button {
+  white-space: nowrap;
+}
+.v19-fidelity-shell :is(.planning-versions-scroll td:nth-child(-n + 3), .v20-review-scroll td:first-child) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .v19-fidelity-shell.app-shell {
   background: #e9edf0;
   display: block;
-  min-height: 100vh;
+  min-height: 0;
 }
 .v19-fidelity-shell .workspace {
   display: block;
@@ -159,7 +183,7 @@ body {
 .v19-fidelity-shell main.page {
   padding: 18px 28px 80px;
   margin: auto;
-  max-width: 1600px;
+  max-width: none;
   min-width: 0;
   width: 100%;
 }
@@ -260,7 +284,7 @@ body {
 .v19-org-values small {
   color: #65717c;
 }
-@media (max-width: 760px) {
+@container workbench (max-width: 760px) {
   .v19-org-grid {
     grid-template-columns: 1fr;
   }
@@ -353,7 +377,7 @@ body {
     gap: 12px;
   }
 }
-@media (max-width: 1200px) {
+@container workbench (max-width: 1200px) {
   .v19-appnav {
     grid-template-columns: minmax(0, 1fr) auto;
     padding: 10px 20px 0;
@@ -388,7 +412,7 @@ body {
     padding: 20px 20px 65px;
   }
 }
-@media (max-width: 760px) {
+@container workbench (max-width: 760px) {
   .v19-preview-strip {
     padding: 5px 14px;
     gap: 5px;
@@ -463,6 +487,6 @@ body {
   text-align: right;
 }
 
-.v19-fidelity-shell .v20-review-scroll { max-height:70dvh; overflow:auto; }
+.v19-fidelity-shell .v20-review-scroll { max-height:var(--workbench-table-max-height, 70dvh); overflow:auto; }
 .v19-fidelity-shell .v20-review-scroll thead { position:sticky; top:0; z-index:4; }
 .v19-fidelity-shell .v20-review-scroll th, .v19-fidelity-shell .v20-review-scroll td, .v19-fidelity-shell .v20-review-scroll td.num { text-align:center; font-variant-numeric:tabular-nums; border-right:1px solid #e8eef2; }

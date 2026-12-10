@@ -1,3 +1,4 @@
+import { useOrganizationLabels } from "../OrganizationLabels";
 import { wholeMetric } from "../domain/metric-precision";
 import { hasRsm, scopeHasRsm } from "../domain/organization-display";
 import { dealerDetailRows } from "../domain/dealer-detail-rows.js";
@@ -48,7 +49,7 @@ const yuan = (value) => `${wholeMetric(value)} 元`,
 export const initiativeColor = resolveInitiativeColor;
 export const resourceColor = resolveResourceColor;
 export const orderedResourceTypes = (values) => {
-  const order = ["ICE Rebate", "MRD", "SP&A", "Capex"];
+  const order = EXPENSE_COLUMN_ORDER;
   const rank = (value) => {
     const index = order.indexOf(value);
     return index < 0 ? order.length : index;
@@ -97,6 +98,7 @@ const Dot = ({ color }) => (
 
 export function V19BudgetOverview({ items, dealers = [], mode, state }) {
   const { initiativeColor, resourceColor } = useLegendColors();
+  const { resourceName } = useOrganizationLabels();
   const included = (item) =>
     mode === "department"
       ? (item.workflow?.submitted ?? Boolean(paid(item) || reserve(item)))
@@ -197,7 +199,7 @@ export function V19BudgetOverview({ items, dealers = [], mode, state }) {
             <div className="v19-subpanel">
               <h3>资源大类预算构成</h3>
               <div className="v19-donut-layout">
-                <BudgetDonut parts={categoryTotals.map(({type, total: groupTotal}) => ({label: type, value: groupTotal.budget, color: resourceColor(type), onClick: () => setDrill({type: "resource", resourceType: type})}))}
+                <BudgetDonut parts={categoryTotals.map(({type, total: groupTotal}) => ({label: resourceName(type), value: groupTotal.budget, color: resourceColor(type), onClick: () => setDrill({type: "resource", resourceType: type})}))}
                   center={String(categories.length)} caption="个资源大类" />
                 <div className="v19-budget-legend">
                   {categoryTotals.map(({ type, total: groupTotal }) => (
@@ -210,7 +212,7 @@ export function V19BudgetOverview({ items, dealers = [], mode, state }) {
                             setDrill({ type: "resource", resourceType: type })
                           }
                         >
-                          {type}
+                          {resourceName(type)}
                         </Button>
                       </span>
                       <strong>{yuan(groupTotal.budget)}</strong>
@@ -273,7 +275,7 @@ export function V19BudgetOverview({ items, dealers = [], mode, state }) {
                             </Button>
                           </TableCell>
                           <TableCell>
-                            {i.resourceType} · {i.ownerName || i.ownerId}
+                            {resourceName(i.resourceType)} · {i.ownerName || i.ownerId}
                           </TableCell>
                           <TableCell className="num" sortValue={i.budget}>
                             {wholeMetric(i.budget)}
@@ -336,7 +338,7 @@ export function V19BudgetOverview({ items, dealers = [], mode, state }) {
                             setDrill({ type: "resource", resourceType: type })
                           }
                         >
-                          {type}
+                          {resourceName(type)}
                         </Button>
                       </TableCell>
                       <TableCell className="num" sortValue={t.budget}>
@@ -395,7 +397,7 @@ export function V19BudgetOverview({ items, dealers = [], mode, state }) {
                       </Button>
                     </TableCell>
                     <TableCell>
-                      {item.resourceType} · {item.ownerName || item.ownerId}
+                      {resourceName(item.resourceType)} · {item.ownerName || item.ownerId}
                     </TableCell>
                     <TableCell>{reason(item)}</TableCell>
                     <TableCell className="num" sortValue={reserve(item)}>{wholeMetric(reserve(item))}</TableCell>
@@ -685,6 +687,7 @@ export function V19Health({
   budgetReasons = [],
 }) {
   const { initiativeColor, resourceColor } = useLegendColors();
+  const { resourceName } = useOrganizationLabels();
   const [period, setPeriod] = useState("2025"),
     [basis, setBasis] = useState("c3"),
     [top, setTop] = useState(20),
@@ -696,7 +699,7 @@ export function V19Health({
     mode === "exec"
       ? orderedResourceTypes(items.map((i) => i.resourceType)).map((type) => ({
           id: type,
-          name: type,
+          name: resourceName(type),
           resourceType: type,
           items: items.filter((i) => i.resourceType === type),
         }))
@@ -879,11 +882,11 @@ export function V19Health({
                             {group.name}
                           </Button>
                           <small>
-                            {mode === "owner" ? group.resourceType : ""}
+                            {mode === "owner" ? resourceName(group.resourceType) : ""}
                           </small>
                         </TableCell>
                         {mode === "department" && (
-                          <TableCell>{group.resourceType}</TableCell>
+                          <TableCell>{resourceName(group.resourceType)}</TableCell>
                         )}
                         <TableCell>
                           {wholeMetric(group.stats?.count ?? 0)}
@@ -956,6 +959,7 @@ export function V19Stack({
   budgetReasons = [],
 }) {
   const { resourceColor } = useLegendColors();
+  const { resourceName } = useOrganizationLabels();
   const [period, setPeriod] = useState("2025"),
     [basis, setBasis] = useState("c3"),
     [direction, setDirection] = useState("over"),
@@ -970,7 +974,7 @@ export function V19Stack({
     label = basis === "c3" ? "C3" : "Delivery Vol";
   const expenses = EXPENSE_COLUMN_ORDER.filter(type => rows.some(row => Object.hasOwn(row.resources, type)));
   const showRsm = scopeHasRsm(items);
-  const columns = allocationColumnGroups(expenses, false, false, showRsm)
+  const columns = allocationColumnGroups(expenses, false, false, showRsm, resourceName)
     .filter(group => group.key !== "support")
     .flatMap(group => group.columns)
     .flatMap(column => column[0] === "name" ? [["name", "经销商名称"], ["code", "经销商编码"]] : column[0] === "amount" ? [column, ["mix", "资源大类构成"]] : [column])
@@ -983,7 +987,11 @@ export function V19Stack({
   const ordered = [...ranked, ...rows.filter(row => row[basisGap] == null)];
   const read = (row, field) => field.startsWith("expense:") ? row.resources[field.slice(8)]
     : field === "mix" ? typesForSort(row) : field === "rsm" && !hasRsm(row.sector) ? null : row[field];
-  function typesForSort(row) { return row.initiativeSources.map(source => items.find(item => String(item.id) === source.id)?.resourceType || "").sort().join("、"); }
+  function typesForSort(row) {
+    return row.initiativeSources.map(source => resourceName(
+      items.find(item => String(item.id) === source.id)?.resourceType,
+    )).sort().join("、");
+  }
   const sorted = sort ? [...ordered].sort((a,b) => {
     const x = read(a, sort.field), y = read(b, sort.field);
     if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
@@ -1045,9 +1053,9 @@ export function V19Stack({
             {[ [over, overTotal, over.length, "超配部分"], [rows, total, rows.length, "全部名单"] ].map(([set, sum, count, title]) => {
               let cursor = 0;
               const segments = types.map(type => { const amount = distribution(set, type), percent = sum > 0 ? amount / sum * 100 : 0, start = cursor; cursor += percent; return { type, amount, percent, start }; });
-              return <div className="v20-stack-donut-wrap" key={title}><div className="v20-stack-donut" role="img" aria-label={`${title} ${wholeMetric(count)} 家，按投资金额展示资源大类构成`}><TooltipProvider><svg viewBox="0 0 112 112" width="112" height="112" style={{position: "absolute", inset: 0}}><circle cx="56" cy="56" r="47" fill="none" stroke="#dce5eb" strokeWidth="18" />{segments.filter(segment => segment.percent > 0).map(segment => <DonutSegment key={segment.type} center={56} radius={47} strokeWidth={18} part={{label: segment.type, value: segment.amount, color: resourceColor(segment.type)}} percent={segment.percent} start={segment.start} text={`${segment.type}：${wholeMetric(segment.amount)} 元 · ${n(segment.percent)}%`} />)}</svg></TooltipProvider><div><strong>{wholeMetric(count)} 家</strong><small>{title}</small></div></div></div>;
+              return <div className="v20-stack-donut-wrap" key={title}><div className="v20-stack-donut" role="img" aria-label={`${title} ${wholeMetric(count)} 家，按投资金额展示资源大类构成`}><TooltipProvider><svg viewBox="0 0 112 112" width="112" height="112" style={{position: "absolute", inset: 0}}><circle cx="56" cy="56" r="47" fill="none" stroke="#dce5eb" strokeWidth="18" />{segments.filter(segment => segment.percent > 0).map(segment => <DonutSegment key={segment.type} center={56} radius={47} strokeWidth={18} part={{label: resourceName(segment.type), value: segment.amount, color: resourceColor(segment.type)}} percent={segment.percent} start={segment.start} text={`${resourceName(segment.type)}：${wholeMetric(segment.amount)} 元 · ${n(segment.percent)}%`} />)}</svg></TooltipProvider><div><strong>{wholeMetric(count)} 家</strong><small>{title}</small></div></div></div>;
             })}
-            <div className="v20-stack-legend">{types.map(type=><div key={type}><Dot color={resourceColor(type)} /><Button variant="link" onClick={()=>setSelected({type:"resource",resourceType:type,period,basis})}>{type}</Button><span>{pct(overTotal ? distribution(over,type)/overTotal*100 : null)} vs {pct(total ? distribution(rows,type)/total*100 : null)}</span></div>)}<small>超配部分 vs 全部名单</small></div>
+            <div className="v20-stack-legend">{types.map(type=><div key={type}><Dot color={resourceColor(type)} /><Button variant="link" onClick={()=>setSelected({type:"resource",resourceType:type,period,basis})}>{resourceName(type)}</Button><span>{pct(overTotal ? distribution(over,type)/overTotal*100 : null)} vs {pct(total ? distribution(rows,type)/total*100 : null)}</span></div>)}<small>超配部分 vs 全部名单</small></div>
           </div>
         </div>
         <div className="v19-subpanel-heading">
@@ -1077,7 +1085,7 @@ export function V19Stack({
                     const value = read(row, field);
                     return <TableCell key={field} data-column={field} className={!["name", "code", "sd", "rsm", "mix"].includes(field) ? "num" : undefined} sortValue={value}>
                       {field === "name" ? <><DealerDetailButton variant="link" onClick={() => setSelected({type:"dealer", dealerKey:row.key, period, basis})}>{row.name}</DealerDetailButton><small>{row.sector}</small></>
-                      : field === "mix" ? <div className="v19-stack-bar">{types.map(type => <span key={type} title={`${type} ${yuan(distribution([row], type))}`} style={{background:resourceColor(type),width:`${row.amount ? distribution([row], type) / row.amount * 100 : 0}%`}} />)}</div>
+                      : field === "mix" ? <div className="v19-stack-bar">{types.map(type => <span key={type} title={`${resourceName(type)} ${yuan(distribution([row], type))}`} style={{background:resourceColor(type),width:`${row.amount ? distribution([row], type) / row.amount * 100 : 0}%`}} />)}</div>
                       : field === "gapC3" || field === "gapVol" ? value == null ? "—" : <div className="v19-diverging"><i style={{left:`${value < 0 ? 50 + value / max * 45 : 50}%`,width:`${Math.abs(value) / max * 45}%`,background:value > 0 ? "#EB8705" : "#89CFDC"}} /><span>{`${value > 0 ? "+" : ""}${n(value)}`}</span></div>
                       : format(value, field)}
                     </TableCell>;
@@ -1124,6 +1132,7 @@ export function V19Destination({
   budgetReasons = [],
 }) {
   const { initiativeColor, resourceColor } = useLegendColors();
+  const { resourceName } = useOrganizationLabels();
   const [detail, setDetail] = useState(null);
   const total = E.totals(items),
     funded = new Set(
@@ -1186,7 +1195,7 @@ export function V19Destination({
                           })
                         }
                       >
-                        {i.resourceType}
+                        {resourceName(i.resourceType)}
                       </Button>
                     </TableCell>
                     <TableCell className="num" sortValue={i.budget}>{wholeMetric(i.budget)}</TableCell>
@@ -1211,7 +1220,7 @@ export function V19Destination({
                       </Button>
                     </TableCell>
                     <TableCell>
-                      {i.workflow?.submitted ? "已提交" : "草稿"}
+                      {i.workflow?.submitted ? "已提交" : "待提交"}
                     </TableCell>
                   </TableRow>
                 );
