@@ -116,10 +116,11 @@ describe("administrator batch templates", () => {
     owner[2] = "owner";
     owner[3] = "MKT";
     owner[4] = "PCMO,B2B";
-    expect(
-      parseAdminRows("users", [{ rowNumber: 2, cells: owner }]).errors[0]
-        .message,
-    ).toContain("一条");
+    expect(parseAdminRows("users", [{ rowNumber: 2, cells: owner }]).items[0].sector)
+      .toEqual(["PCMO", "B2B"]);
+    owner[4] = "";
+    expect(parseAdminRows("users", [{ rowNumber: 2, cells: owner }]).errors[0].message)
+      .toContain("1至4条");
   });
   it("exports blank user template with instructions and rejects formulas", async () => {
     const bytes = await exportWorkbook("users");

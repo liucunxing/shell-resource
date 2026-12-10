@@ -252,7 +252,6 @@ async def test_email_is_unique_and_user_fields_are_validated(api):
         payload(role="invalid"),
         {**payload(), "sector": "PCMO"},
         {**payload(), "sector": []},
-        {**payload(), "sector": ["PCMO", "CRTO"]},
         {**payload(role="lead"), "sector": []},
         {**payload(role="lead"), "sector": ["PCMO", "CRTO", "B2B", "OEM", "EXTRA"]},
         {**payload(), "sector": ["INVALID"]},
@@ -260,6 +259,11 @@ async def test_email_is_unique_and_user_fields_are_validated(api):
     ):
         response = await client.post("admin/users", headers=headers(), json=bad)
         assert response.status_code == 422
+    multiple = await client.post(
+        "admin/users", headers=headers(), json=payload(sector=["PCMO", "CRTO"]),
+    )
+    assert multiple.status_code == 200
+    assert multiple.json()["data"]["sector"] == ["PCMO", "CRTO"]
 
 
 @pytest.mark.asyncio
@@ -394,6 +398,47 @@ async def test_existing_owner_can_add_department_but_not_remove_used_department(
     )
     assert restored.status_code == 200
     assert restored.json()["data"]["department"] == ["MKT"]
+
+
+@pytest.mark.asyncio
+async def test_owner_deactivation_and_sector_change_require_removing_owned_projects(api):
+    client, engine = api
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        lead = await session.scalar(select(UserPermissionDO).where(
+            UserPermissionDO.email == "mkt-lead@example.com",
+        ))
+        lead.sector = ["PCMO", "CRTO"]
+        await session.commit()
+    body = payload(email="a@example.com", display_name="A", department=["MKT"],
+                   sector=["PCMO"])
+    disabled = await client.put("admin/users/1", headers=headers(), json={**body, "enabled": False})
+    assert disabled.status_code == 409
+    assert "不能停用仍有本人项目" in disabled.json()["msg"]
+    changed = await client.put(
+        "admin/users/1", headers=headers(), json={**body, "sector": ["CRTO"]},
+    )
+    assert changed.status_code == 409
+    assert "不能移除仍有本人项目的业务线（PCMO）" in changed.json()["msg"]
+    identity = await client.put(
+        "admin/users/1", headers=headers(), json={**body, "display_name": "B"},
+    )
+    assert identity.status_code == 409
+    assert "账号、姓名、角色已锁定" in identity.json()["msg"]
+
+
+@pytest.mark.asyncio
+async def test_unrelated_existing_coverage_gap_does_not_block_owner_deactivation(api):
+    client, engine = api
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        session.add(UserPermissionDO(email="legacy@example.com", display_name="Legacy",
+                                     role="owner", department=["MKT"], sector=["OEM"],
+                                     enabled=True))
+        await session.commit()
+    body = payload(email="a@example.com", display_name="A", department=["MKT"],
+                   sector=["PCMO"], enabled=False)
+    result = await client.put("admin/users/1", headers=headers(), json=body)
+    assert result.status_code == 409
+    assert "不能停用仍有本人项目" in result.json()["msg"]
 
 
 @pytest.mark.parametrize("via_import", [False, True], ids=["user-editor", "bulk-import"])

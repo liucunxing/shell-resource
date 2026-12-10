@@ -370,6 +370,65 @@ async def test_user_project_removal_previews_and_preserves_other_owners():
 
 
 @pytest.mark.asyncio
+async def test_authorization_removal_selects_only_projects_losing_access():
+    session, planning, budgets = await prepare()
+    try:
+        original = budgets[0]
+        owner = await session.scalar(select(UserPermissionDO).where(
+            UserPermissionDO.email == original.owner_email,
+        ))
+        owner.department = ["MKT", "ICE"]
+        owner.sector = ["PCMO", "B2B"]
+        session.add(PlanningVersionDO(
+            id="202702", name="旧版", planning_year=2027, created_by="admin@example.com",
+        ))
+        projects = []
+        for dep, sector, email in [("MKT", "B2B", owner.email),
+                                   ("ICE", "PCMO", owner.email),
+                                   ("MKT", "B2B", "other@example.com")]:
+            project = BudgetDO(planning_version_id="202702",
+                               initiative_key=f"{dep}-{sector}-{email}",
+                               planning_year=2027, sector=sector, department=dep,
+                               resource_type=original.resource_type, initiative_name="测试项目",
+                               owner_email=email, plan_budget_amount=1, allocate_budget_amount=0,
+                               enabled=True, revision=0, status=0, input_source="TEST")
+            session.add(project)
+            projects.append(project)
+        await session.commit()
+        owner_id = owner.id
+        original_id = original.id
+        sector_id, department_id, other_id = [p.id for p in projects]
+        revision = (await session.get(PlanningVersionDO, "202701")).revision
+        base = dict(version_id="202701", expected_revision=revision, departments=[],
+                    project_ids=[], scope="authorization", proposed_enabled=True,
+                    proposed_departments=["MKT", "ICE"], proposed_sectors=["PCMO"])
+        admin = AdminService(session, planning.user)
+        preview = await admin.remove_user_projects(owner_id, AdminUserProjectRemovalDTO(**base))
+        assert {x["id"] for x in preview["items"]} == {sector_id}
+        both = await admin.remove_user_projects(owner_id, AdminUserProjectRemovalDTO(
+            **{**base, "proposed_departments": ["MKT"]},
+        ))
+        assert {x["id"] for x in both["items"]} == {sector_id, department_id}
+        disabled = await admin.remove_user_projects(owner_id, AdminUserProjectRemovalDTO(
+            **{**base, "proposed_enabled": False},
+        ))
+        assert {x["id"] for x in disabled["items"]} == {original_id, sector_id, department_id}
+        with pytest.raises(HTTPException):
+            await admin.remove_user_projects(owner_id, AdminUserProjectRemovalDTO(
+                **{**base, "proposed_departments": ["MKT"]}, preview=False,
+                snapshot=preview["snapshot"],
+            ))
+        await admin.remove_user_projects(owner_id, AdminUserProjectRemovalDTO(
+            **base, preview=False, snapshot=preview["snapshot"],
+        ))
+        assert (await session.get(BudgetDO, sector_id)).deleted_at is not None
+        for project_id in (original_id, department_id, other_id):
+            assert (await session.get(BudgetDO, project_id)).deleted_at is None
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
 async def test_department_change_ignores_superseded_legacy_and_removed_versions():
     session, planning, budgets = await prepare()
     try:
