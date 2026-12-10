@@ -24,7 +24,7 @@ def valid_management_sectors(value: object) -> bool:
 
 
 def default_department_resources() -> dict[str, list[str]]:
-    return {"MKT": ["MRD", "SP&A"], "ICE": ["ICE Rebate", "SP&A"], "CAPEX": ["Capex"]}
+    return {"MKT": ["MRD", "SP&A"], "ICE": ["ICE Rebate", "SP&A"], "NRD": ["Capex"]}
 
 
 def default_role_resources() -> dict[str, list[str]]:

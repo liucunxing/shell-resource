@@ -46,7 +46,7 @@ vitestTest(
     test("partial publishing labels coverage and excludes unpublished departments", () => {
       let s = structuredClone(submitted);
       s.initiatives
-        .filter((item) => ["ICE", "CAPEX"].includes(item.department))
+        .filter((item) => ["ICE", "NRD"].includes(item.department))
         .forEach((item) => delete s.publications[item.id]);
       const m = X.analytics(s, management, "department");
       assert.equal(m.coverage.published, 1);
@@ -144,7 +144,7 @@ vitestTest(
       assert.equal(X.rawData(working, management, D).rows.length, 0);
       assert.equal(X.rawData(submitted, management, D).rows.length, 600);
     });
-    for (const department of ["MKT", "ICE", "CAPEX"])
+    for (const department of ["MKT", "ICE", "NRD"])
       test(
         department + " lead history includes department resources and shared Yield",
         () => {
@@ -155,7 +155,7 @@ vitestTest(
             "history",
           );
           assert.equal(m.rows.length, 60);
-          const allowed = { MKT: ["MRD", "SP&A"], ICE: ["ICE Rebate", "SP&A"], CAPEX: ["Capex"] }[department];
+          const allowed = { MKT: ["MRD", "SP&A"], ICE: ["ICE Rebate", "SP&A"], NRD: ["Capex"] }[department];
           for (const row of m.rows) {
             assert.ok("yield" in row);
             assert.ok(!("resource2025" in row));
@@ -264,7 +264,7 @@ vitestTest(
         owner,
         lead,
         { role: "lead", department: "ICE", affiliation_sector: "PCMO", affiliation_department: "ICE" },
-        { role: "lead", department: "CAPEX", affiliation_sector: "PCMO", affiliation_department: "CAPEX" },
+        { role: "lead", department: "NRD", affiliation_sector: "PCMO", affiliation_department: "NRD" },
         management,
         admin,
       ]) {

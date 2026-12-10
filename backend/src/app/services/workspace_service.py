@@ -199,7 +199,9 @@ class WorkspaceService:
         # Old allocations/publications stored plain distributor codes. Resolve
         # detached API copies against this sector's current history identities;
         # the persisted allocations and immutable snapshots remain unchanged.
-        initiatives = [self._active_roster(item, dealers) for item in initiatives]
+        aliases = (config.reference or {}).get("departmentAliases", {}) if config else {}
+        initiatives = [self._active_roster(self._project_department(item, aliases), dealers)
+                       for item in initiatives]
         own_drafts = [self._active_roster(item, dealers) for item in own_drafts]
         if self.user.role != "owner":
             for item in initiatives:
@@ -208,8 +210,11 @@ class WorkspaceService:
         publication_map = self._publication_map(publications)
         for versions in publication_map.values():
             for publication in versions:
+                publication["department"] = aliases.get(
+                    publication["department"], publication["department"]
+                )
                 publication["initiative"] = self._active_roster(
-                    publication["initiative"], dealers,
+                    self._project_department(publication["initiative"], aliases), dealers,
                 )
         dealers = [dealer for dealer in dealers if dealer["status"] == "active"]
         ytd_cutoff_month = configured_ytd_cutoff(config.reference if config else None)
@@ -550,14 +555,27 @@ class WorkspaceService:
         )
 
     async def _project_legacy_publications(self, publications: list[dict]) -> list[dict]:
+        config = await self.repository.config()
+        aliases = (config.reference or {}).get("departmentAliases", {}) if config else {}
         initiatives = await self._project_legacy_items([
             item["initiative"] for item in publications
         ])
-        return [dict(item, initiative=initiative) for item, initiative in zip(
+        return [dict(item, department=aliases.get(item["department"], item["department"]),
+                     initiative=initiative) for item, initiative in zip(
             publications, initiatives, strict=True,
         )]
 
+    @staticmethod
+    def _project_department(initiative: dict, aliases: dict) -> dict:
+        department = initiative.get("department")
+        if department:
+            return {**initiative, "department": aliases.get(department, department)}
+        return initiative
+
     async def _project_legacy_items(self, initiatives: list[dict]) -> list[dict]:
+        config = await self.repository.config()
+        aliases = (config.reference or {}).get("departmentAliases", {}) if config else {}
+        initiatives = [self._project_department(item, aliases) for item in initiatives]
         sectors = tuple({str(item.get("sector")) for item in initiatives if item.get("sector")})
         if not sectors or not any(item.get("rows") or item.get("selected") for item in initiatives):
             return initiatives

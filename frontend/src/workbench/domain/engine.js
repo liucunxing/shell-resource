@@ -11,7 +11,7 @@ const RESOURCE_DEPARTMENT = {
   MRD: "MKT",
   "SP&A": "MKT",
   "ICE Rebate": "ICE",
-  Capex: "CAPEX",
+  Capex: "NRD",
 };
 const DEFAULT_BUDGET_REASONS = [
   { id: "reserve", label: "新增经销商预留", enabled: true },
@@ -1158,7 +1158,7 @@ function createState(data, scenario) {
       (item) => item.department === "ICE",
     );
     const firstCapex = state.initiatives.find(
-      (item) => item.department === "CAPEX",
+      (item) => item.department === "NRD",
     );
     reduce(firstMkt, 0.05, null, "", true);
     reduce(mktReserve, 0.08, "reserve", "Mock：新增经销商储备，待落实", false);

@@ -678,6 +678,7 @@ class PlanningService:
             item = WorkspaceService._budget_projection(budget, [], [])
             if publication:
                 item.update(workspace._publication(publication)["initiative"])
+                item["department"] = budget.department
             item["workflow"] = self._workflow_projection(budget, version, state, publication)
             item["ownerLabel"] = budget.owner_email
             item["allocationVisible"] = bool(publication)

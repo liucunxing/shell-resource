@@ -322,7 +322,7 @@ async def test_publications_stay_immutable_and_frontend_shape(api):
     state = (await client.get("workspace?planning_year=2027", headers=headers())).json()["data"][
         "state"
     ]
-    assert set(state["departments"]) == {"MKT", "ICE", "CAPEX"}
+    assert set(state["departments"]) == {"MKT", "ICE", "NRD"}
     assert state["initiatives"][0]["publishedRevision"] == 2
     assert (
         await client.put("initiatives/1/draft", headers=headers(), json={"expected_revision": 2})

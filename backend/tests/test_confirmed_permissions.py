@@ -76,7 +76,7 @@ async def test_authorized_department_union_controls_expenses_without_expanding_b
         result = await admin.update_config(
             AdminConfigDTO(
                 expected_revision=0,
-                departmentResources={"MKT": ["MRD"], "ICE": ["SP&A"], "CAPEX": ["Capex"]},
+                departmentResources={"MKT": ["MRD"], "ICE": ["SP&A"], "NRD": ["Capex"]},
             )
         )
         assert result["departmentResources"]["ICE"] == ["SP&A"]
@@ -142,7 +142,7 @@ async def test_department_history_permissions_apply_to_both_years_and_refresh_id
         ]
         ice = WorkspaceService(session, user("lead", ("ICE",)))
         assert (await ice.identity())["historyExpenseResources"] == []
-        capex = WorkspaceService(session, user("owner", ("CAPEX",)))
+        capex = WorkspaceService(session, user("owner", ("NRD",)))
         assert (await capex.identity())["historyExpenseResources"] == ["Capex"]
 
         log = await session.scalar(select(BudgetChangeLogDO))
@@ -161,6 +161,25 @@ async def test_department_history_permissions_apply_to_both_years_and_refresh_id
                 ))
             assert failure.value.status_code == status_code
         assert (await admin.get_workspace(2027))["state"]["historyResourcesByDepartment"] == grants
+    finally:
+        await session.close()
+        await session.bind.dispose()
+
+
+@pytest.mark.asyncio
+async def test_department_alias_projects_snapshots_without_mutating_them():
+    from app.models.do.workspace import WorkspaceConfigDO
+
+    session = await _session()
+    try:
+        config = await session.get(WorkspaceConfigDO, 1)
+        config.reference = {**config.reference, "departmentAliases": {"OLD": "NRD"}}
+        await session.commit()
+        service = WorkspaceService(session, user("admin"))
+        original = {"department": "OLD", "sector": "PCMO", "rows": []}
+        projected = await service._project_legacy_items([original])
+        assert projected[0]["department"] == "NRD"
+        assert original["department"] == "OLD"
     finally:
         await session.close()
         await session.bind.dispose()
