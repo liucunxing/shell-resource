@@ -282,13 +282,26 @@ async def test_user_project_removal_previews_and_preserves_other_owners():
                              owner_email="someone-else@example.com", plan_budget_amount=100,
                              allocate_budget_amount=0, enabled=True, revision=0, status=0,
                              input_source="TEST")
-    session.add_all([third, changed_owner])
+    distinct = BudgetDO(planning_version_id="202703", initiative_key="different-project",
+                        planning_year=2027, sector=budget.sector, department=budget.department,
+                        resource_type=budget.resource_type, initiative_name="另一个项目",
+                        owner_email=budget.owner_email, plan_budget_amount=100,
+                        allocate_budget_amount=0, enabled=True, revision=0, status=0,
+                        input_source="TEST")
+    unrelated = BudgetDO(planning_version_id="202703", initiative_key="other-department",
+                         planning_year=2027, sector=budget.sector, department="ICE",
+                         resource_type=budget.resource_type, initiative_name="其他部门",
+                         owner_email=budget.owner_email, plan_budget_amount=100,
+                         allocate_budget_amount=0, enabled=True, revision=0, status=0,
+                         input_source="TEST")
+    session.add_all([third, changed_owner, distinct, unrelated])
     await session.commit()
     owner_id, source_id, copy_id, other_id = user_record.id, budget.id, copy.id, changed_owner.id
+    distinct_id, unrelated_id = distinct.id, unrelated.id
     revision = (await session.get(PlanningVersionDO, "202701")).revision
     admin = AdminService(session, planning.user)
     data = dict(version_id="202701", expected_revision=revision, project_ids=[source_id],
-                departments=[budget.department], scope="all")
+                departments=[budget.department], scope="department_all")
     with pytest.raises(HTTPException) as denied:
         await AdminService(session, user("owner@example.com")).remove_user_projects(
             owner_id, AdminUserProjectRemovalDTO(**data),
@@ -299,7 +312,15 @@ async def test_user_project_removal_previews_and_preserves_other_owners():
     ))
     assert [item["id"] for item in current["items"]] == [source_id]
     preview = await admin.remove_user_projects(owner_id, AdminUserProjectRemovalDTO(**data))
-    assert {item["id"] for item in preview["items"]} == {source_id, copy_id}
+    assert {item["id"] for item in preview["items"]} == {source_id, copy_id, distinct_id}
+    legacy = await admin.remove_user_projects(owner_id, AdminUserProjectRemovalDTO(
+        **{**data, "scope": "all"},
+    ))
+    assert {item["id"] for item in legacy["items"]} == {source_id, copy_id}
+    empty_current = await admin.remove_user_projects(owner_id, AdminUserProjectRemovalDTO(
+        **{**data, "version_id": "202703", "expected_revision": 0, "project_ids": []},
+    ))
+    assert {item["id"] for item in empty_current["items"]} == {source_id, copy_id, distinct_id}
     assert (await session.get(BudgetDO, source_id)).deleted_at is None
     second_version = await session.get(PlanningVersionDO, "202702")
     second_version.revision += 1
@@ -315,7 +336,9 @@ async def test_user_project_removal_previews_and_preserves_other_owners():
     ))
     assert (await session.get(BudgetDO, source_id)).deleted_at is not None
     assert (await session.get(BudgetDO, copy_id)).deleted_at is not None
+    assert (await session.get(BudgetDO, distinct_id)).deleted_at is not None
     assert (await session.get(BudgetDO, other_id)).deleted_at is None
+    assert (await session.get(BudgetDO, unrelated_id)).deleted_at is None
     await session.close()
 
 

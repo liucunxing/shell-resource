@@ -228,12 +228,34 @@ it("previews the chosen cross-version scope before allowing removal", async () =
   await find(render(), node => node.props?.title === "修改人员").props.onConfirm();
   find(render(), node => node.props?.children === "快捷移除入口").props.onClick();
   find(render(), node => node.props?.["aria-label"] === "移除 项目一").props.onClick();
-  find(render(), node => node.props?.["aria-label"] === "移除版本范围").props.onChange({ target: { value: "all" } });
+  find(render(), node => node.props?.["aria-label"] === "移除版本范围").props.onChange({ target: { value: "department_all" } });
   await find(render(), node => node.props?.title === "确认移除项目").props.onConfirm();
-  expect(harness.remove).toHaveBeenLastCalledWith(user.id, expect.objectContaining({ scope: "all", preview: true }));
+  expect(harness.remove).toHaveBeenLastCalledWith(user.id, expect.objectContaining({ scope: "department_all", preview: true }));
   expect(find(render(), node => node.props?.["aria-label"] === "受影响版本项目")).toBeTruthy();
   await find(render(), node => node.props?.title === "确认移除项目").props.onConfirm();
   expect(harness.remove).toHaveBeenLastCalledWith(user.id, expect.objectContaining({
-    scope: "all", preview: false, snapshot: "snapshot",
+    scope: "department_all", preview: false, snapshot: "snapshot",
   }));
+});
+
+it("allows previewing other versions when the current version has no projects", async () => {
+  const person = { ...user, department: ["MKT", "ICE"], has_initiatives: true };
+  harness.context.state = { planningVersion: { id: "202702", revision: 5 }, initiatives: [] };
+  harness.list.mockResolvedValue({ items: [person], total: 1,
+    lead_sectors_by_department: { MKT: ["B2B"], ICE: ["B2B"] } });
+  harness.update.mockRejectedValueOnce(Object.assign(new Error("不能移除仍有项目的部门（ICE）"), { status: 409 }));
+  harness.remove.mockResolvedValue({ snapshot: "snapshot", version: { id: "202702", revision: 5 }, items: [
+    { id: 11, name: "其他版本项目", versionId: "202701", versionName: "旧版", department: "ICE", enabled: true },
+  ] });
+  render(); await flush();
+  find(render(), node => node.props?.children === "编辑").props.onClick();
+  find(render(), node => node.props?.children === "ICE" && node.props?.["aria-pressed"] === true).props.onClick();
+  await find(render(), node => node.props?.title === "修改人员").props.onConfirm();
+  find(render(), node => node.props?.children === "快捷移除入口").props.onClick();
+  find(render(), node => node.props?.children === "预览所有版本项目").props.onClick();
+  await find(render(), node => node.props?.title === "确认移除项目").props.onConfirm();
+  expect(harness.remove).toHaveBeenLastCalledWith(user.id, expect.objectContaining({
+    scope: "department_all", project_ids: [], preview: true,
+  }));
+  expect(find(render(), node => node.props?.children === "其他版本项目")).toBeTruthy();
 });
