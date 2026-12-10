@@ -69,6 +69,8 @@ def history_manifest(
     target_coverage: dict[str, Any] | None = None,
     target_confirmation_status: str = "not_configured",
 ) -> dict[str, Any]:
+    # Retain the argument for older callers; USD source values are never converted.
+    del investment_exchange_rate
     actual_month = coverage["actualThroughMonth"] if coverage else None
     investment_month = coverage["investmentThroughMonth"] if coverage else None
     comparable = bool(coverage and actual_month == investment_month)
@@ -131,17 +133,15 @@ def history_manifest(
         "units": {
             "source": {
                 "volume": "L", "c3": "USD",
-                "investment": (
-                    "USD" if investment_exchange_rate == 1 else "configured_source_currency"
-                ),
+                "investment": "USD",
             },
             "api": {"volume": "L", "c3": "USD", "investment": "USD"},
             "display": {"volume": "KL", "c3": "K$", "investment": "K$"},
             "displayDivisor": 1000,
         },
         "investmentConversion": {
-            "rate": investment_exchange_rate,
-            "formula": "sourceInvestment / rate = investmentUSD",
+            "rate": 1.0,
+            "formula": "sourceInvestmentUSD = investmentUSD",
             "targetCurrency": "USD",
             "scope": "all historical expense years and categories",
             "planningCurrency": "CNY",
@@ -154,7 +154,7 @@ def history_manifest(
                 "eligibility": "c3 > 0 and all four expenses present and totalInvestment > 0",
                 "unit": "USD/USD",
                 "displaySuffix": "",
-                "fxConverted": investment_exchange_rate != 1,
+                "fxConverted": False,
                 "interpretation": "美元口径的历史表现参考，不是未来ROI",
                 "sourceYieldUsed": False,
             },

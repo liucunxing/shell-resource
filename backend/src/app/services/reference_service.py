@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dealer_identity import dealer_identity
 from app.core.distributor_status import distributor_status
 from app.core.history_policy import (
-    configured_investment_exchange_rate,
     verified_dealer_target_coverage,
     verified_history_coverage,
 )
@@ -78,9 +77,6 @@ class ReferenceService:
             self.coverage_confirmation_status = "not_configured"
             self.target_coverage = None
             self.target_confirmation_status = "not_configured"
-        rate = Decimal(str(configured_investment_exchange_rate(
-            config.reference if config else None,
-        )))
         access = historical_resource_access(
             user,
             config.department_resources if config else None,
@@ -104,13 +100,13 @@ class ReferenceService:
                 "ICE Rebate": row["reb_2026"],
                 "Capex": row["capex_2026"],
             }
-            # Normalize once on read; keep signed expenses and source nulls intact.
+            # Source expenses are already USD; keep signed amounts and nulls intact.
             resources = {
-                key: Decimal(str(value)) / rate if value is not None else None
+                key: Decimal(str(value)) if value is not None else None
                 for key, value in resources.items()
             }
             resources_2026 = {
-                key: Decimal(str(value)) / rate if value is not None else None
+                key: Decimal(str(value)) if value is not None else None
                 for key, value in resources_2026.items()
             }
             history_values = {
@@ -138,7 +134,7 @@ class ReferenceService:
                     else "历史Actual与费用的累计截止月份不一致"
                 )
             history["investmentCurrency"] = "USD"
-            history["investmentExchangeRate"] = float(rate)
+            history["investmentExchangeRate"] = 1.0
             for key, values in (
                 ("totalInvestment2025", resources),
                 ("totalInvestment2026Ytd", resources_2026),

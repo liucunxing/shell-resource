@@ -552,32 +552,33 @@ def test_mixed_admin_import_is_atomic_and_creates_new_initiative():
     asyncio.run(database_case(run))
 
 
-def test_exchange_rate_config_roundtrip_audit_and_permission():
+def test_legacy_exchange_rate_is_inert_and_cannot_be_changed():
     async def run(session, service):
+        config = await service._locked_config()
+        config.reference = {**config.reference, "displaySettings": {
+            "historyInvestmentExchangeRate": 6,
+        }}
+        await session.commit()
         initial = await service.get_workspace(2027)
         assert initial["state"]["historyInvestmentExchangeRate"] == 1
-        saved = await service.update_config(AdminConfigDTO(
-            expected_revision=0, historyInvestmentExchangeRate=7.2,
-        ))
-        assert saved["historyInvestmentExchangeRate"] == 7.2
-        log = (await session.scalars(select(BudgetChangeLogDO))).one()
-        assert log.before_data["historyInvestmentExchangeRate"] == 1
-        assert log.after_data["historyInvestmentExchangeRate"] == 7.2
         with pytest.raises(HTTPException) as error:
             await service.update_config(AdminConfigDTO(
-                expected_revision=0, historyInvestmentExchangeRate=1,
+                expected_revision=0, historyInvestmentExchangeRate=7.2,
             ))
-        assert error.value.status_code == 409
+        assert error.value.status_code == 422
+        assert (await session.get(WorkspaceConfigDO, 1)).reference["displaySettings"][
+            "historyInvestmentExchangeRate"
+        ] == 6
         current = await service.get_workspace(2027)
-        assert current["state"]["historyInvestmentExchangeRate"] == 7.2
+        assert current["state"]["historyInvestmentExchangeRate"] == 1
         manifest = current["data"]["historySnapshot"]["manifest"]
-        assert manifest["investmentConversion"]["rate"] == 7.2
+        assert manifest["investmentConversion"]["rate"] == 1
         assert manifest["units"]["api"]["investment"] == "USD"
         assert manifest["investmentConversion"]["planningConversionApplied"] is False
         owner = AdminService(session, WorkbenchUser("owner@x.com", "owner", "MKT", "Owner"))
         with pytest.raises(HTTPException) as error:
             await owner.update_config(AdminConfigDTO(
-                expected_revision=1, historyInvestmentExchangeRate=1,
+                expected_revision=0, historyInvestmentExchangeRate=1,
             ))
         assert error.value.status_code == 403
 
