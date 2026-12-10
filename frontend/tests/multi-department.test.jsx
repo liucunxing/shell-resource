@@ -15,7 +15,7 @@ describe("multiple department permissions", () => {
   it("normalizes old single-value users and requires exact department membership", () => {
     expect(E.departments({ department: "mkt" })).toEqual(["MKT"]);
     expect(E.hasDepartment(identity, "ICE")).toBe(true);
-    expect(E.hasDepartment(identity, "CAPEX")).toBe(false);
+    expect(E.hasDepartment(identity, "NRD")).toBe(false);
     expect(E.hasDepartment({ department: "MKT,ICE" }, "MKT")).toBe(false);
     expect(() => E.selectView(fixture(), { ...identity, department: [] })).toThrow();
   });
@@ -41,6 +41,6 @@ describe("multiple department permissions", () => {
   it("requires Owner business-line coverage in every selected department", () => {
     expect(ownerSectorOptions(["MKT", "ICE"], { MKT: ["PCMO", "B2B"], ICE: ["PCMO"] })).toEqual(["PCMO"]);
     expect(ownerSectorOptions(["MKT", "ICE"], { MKT: ["PCMO"] })).toEqual([]);
-    expect(userDepartmentOptions(["MKT", "ICE"])).toEqual(["MKT", "ICE", "CAPEX"]);
+    expect(userDepartmentOptions(["MKT", "ICE"])).toEqual(["MKT", "ICE", "NRD"]);
   });
 });

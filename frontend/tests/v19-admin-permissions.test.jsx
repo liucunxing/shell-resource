@@ -6,7 +6,7 @@ const user = { id: 1, email: "owner@example.test", display_name: "Owner", role: 
 
 describe("V19 user permissions preserve actual account fields", () => {
   it("bounds history permissions to the affiliated department", () => {
-    expect(departmentExpenseLimit("B2B|Capex")).toEqual(["Capex"]);
+    expect(departmentExpenseLimit("B2B|NRD")).toEqual(["Capex"]);
     expect(departmentExpenseLimit(null)).toEqual([]);
     expect(departmentExpenseFields({ "B2B|MKT": ["MRD", "Capex"] }, "B2B", "MKT")).toEqual(["MRD"]);
     expect(departmentExpenseFields({}, "B2B", "MKT")).toEqual(["MRD", "SP&A"]);

@@ -1,5 +1,5 @@
 const DEPARTMENT_LIMITS: Record<string, string[]> = {
-  MKT: ["MRD", "SP&A"], ICE: ["ICE Rebate", "SP&A"], CAPEX: ["Capex"],
+  MKT: ["MRD", "SP&A"], ICE: ["ICE Rebate", "SP&A"], NRD: ["Capex"],
 };
 
 export function departmentExpenseLimit(department?: string | null): string[] {

@@ -549,8 +549,8 @@ export function AdminUsersPanel() {
               }
             />
             <datalist id="admin-user-filter-departments">
-              {organizationCatalog(catalog).departments.map(({ key, label }) => (
-                <NativeSelectOption key={key} value={key}>{label}</NativeSelectOption>
+              {organizationCatalog(catalog).departments.filter(entry => entry.enabled).map(({ key, label }) => (
+                <NativeSelectOption key={key} value={label} />
               ))}
             </datalist>
           </Label>
