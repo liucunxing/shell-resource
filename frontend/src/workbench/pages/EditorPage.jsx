@@ -1,3 +1,5 @@
+import { organizationLabels } from "../OrganizationLabels";
+import { planningIdentityKey } from "../identity-scope";
 import { wholeMetric } from "../domain/metric-precision";
 import { DealerDetailButton } from "../DealerDetailAccess";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -430,7 +432,7 @@ export function EditorPage() {
         ":" +
         context.initiativeId +
         ":" +
-        JSON.stringify(context.identity) +
+        planningIdentityKey(context.identity) +
         ":" + (active?.workflow?.draftResetRevision ?? 0)
       }
       {...context}
@@ -455,6 +457,7 @@ function EditorContent({
   loadDistributorDirectory,
   notify,
 }) {
+  const { departmentName, resourceName } = organizationLabels(state.organizationCatalog);
   const i = view.initiatives.find((item) => item.id === initiativeId);
   const showRsm = hasRsm(i?.sector);
   const editable = Boolean(i && !previewMode && E.canEdit(state, i.id, identity));
@@ -545,11 +548,12 @@ function EditorContent({
         navigation?.getBoundingClientRect().bottom ?? 0,
         steps?.getBoundingClientRect().bottom ?? 0,
       );
-      const tableTop =
-        viewport.getBoundingClientRect().top + viewport.clientTop;
-      const headerHeight = header.getBoundingClientRect().height;
+      const tableBounds = viewport.getBoundingClientRect();
+      const scale = tableBounds.width / viewport.offsetWidth || 1;
+      const headerTop = (pageTop - tableBounds.top) / scale - viewport.clientTop;
+      const headerHeight = header.offsetHeight;
       const bottomLimit = Math.max(0, viewport.clientHeight - headerHeight);
-      const top = Math.min(Math.max(0, pageTop - tableTop), bottomLimit);
+      const top = Math.min(Math.max(0, headerTop), bottomLimit);
       viewport.style.setProperty("--allocation-header-top", `${top}px`);
       viewport.style.scrollPaddingTop = `${top + headerHeight}px`;
     };
@@ -646,7 +650,7 @@ function EditorContent({
     if (operation !== null || !guard()) return;
     if (!canEnterAllocationStep(step, editable, reserveConfirmed)) {
       setActiveStep(1);
-      notify("请先核对本版预算与预留并勾选确认。", true);
+      notify("请先核对项目预算与预留并勾选确认。", true);
       return;
     }
     if (editable && step > activeStep) {
@@ -713,7 +717,7 @@ function EditorContent({
     if (operation !== null || !canSynchronize || !guard()) return;
     if (!reserveConfirmed) {
       chooseStep(1);
-      notify("请先核对本版预算与预留并勾选确认。", true);
+      notify("请先核对项目预算与预留并勾选确认。", true);
       return;
     }
     const publication = await publish(i.id, changeReason.trim());
@@ -939,7 +943,7 @@ function EditorContent({
               return row ? dealerLabel(row.dealerId) : name;
             }),
           });
-          notify("已应用历史占比试算，请检查明细并保存草稿。");
+          notify("已应用历史占比试算，请检查明细并保存。");
         }
       } catch (e) {
         notify(e.message, true);
@@ -1018,7 +1022,7 @@ function EditorContent({
       ),
     ),
   );
-  const allocationGroups = allocationColumnGroups(allocationExpenses, true, true, showRsm);
+  const allocationGroups = allocationColumnGroups(allocationExpenses, true, true, showRsm, resourceName);
   const allocationColumns = allocationGroups.flatMap((group) => group.columns);
   const awardsByDealer = awardedInitiativesByDealer(i, view.initiatives);
   const detailItems = detail?.ownerOthers
@@ -1182,7 +1186,7 @@ function EditorContent({
           >
             <span className="admin-loading-spinner" aria-hidden="true" />
             <strong>
-              {operation === "save" ? "正在保存草稿…" : "正在提交方案…"}
+              {operation === "save" ? "正在保存…" : "正在提交方案…"}
             </strong>
             <span>当前工作页暂不可操作，可切换左侧目录</span>
           </div>
@@ -1198,21 +1202,16 @@ function EditorContent({
             <span className="resource-eyebrow">ALLOCATION WORKSPACE</span>
             <h1>{i.name}</h1>
             <p>
-              {i.sector} / {i.department} · {i.resourceType} · Owner{" "}
+              {i.sector} / {departmentName(i.department)} · {resourceName(i.resourceType)} · Owner{" "}
               {i.ownerId}
             </p>
           </div>
           <InitiativeSwitcher
+            catalog={state.organizationCatalog}
             initiatives={view.initiatives}
             currentId={i.id}
             onSelect={(id) => doGuard(() => navigate("editor", id))}
           />
-        </div>
-        <div className="v19-work-version">
-          当前版本{" "}
-          <strong>
-            {state.planningVersion?.id} · {state.planningVersion?.name}
-          </strong>
         </div>
         <Tabs
           value={String(activeStep)}
@@ -1237,7 +1236,7 @@ function EditorContent({
         </Tabs>
         <div className="v19-work-budget-cards" aria-label="项目预算概况">
           {[
-            ["本版总预算", totals.budget, "这个项目在当前版本可用的全部预算"],
+            ["项目总预算", totals.budget, "这个项目可用的全部预算"],
             [
               "预留不分配",
               totals.otherBudget,
@@ -1246,7 +1245,7 @@ function EditorContent({
             [
               "当前已分配",
               totals.allocated,
-              "草稿中已分配给经销商的预算，部门提交后管理层可见",
+              "已分配给经销商的预算，部门提交后管理层可见",
             ],
             ["待分配", totals.gap, "尚未安排的预算，可继续分配或填写原因后预留"],
           ].map(([label, value, note], index) => (
@@ -1269,15 +1268,15 @@ function EditorContent({
           <Alert className="note-box">
             <AlertDescription>
               {i.workflow?.ownerEditLocked
-                ? "部门已提交；版本开放时，撤回部门提交后可修改。"
-                : "当前方案只读，请核对版本开放状态和 Owner 归属。"}
+                ? "部门已提交，撤回后可恢复编辑。"
+                : "当前方案只读，请核对是否开放编辑和 Owner 归属。"}
             </AlertDescription>
           </Alert>
         )}
         {i.workflow?.requiresResubmission && (
           <Alert className="note-box warn">
             <AlertDescription>
-              待重新提交 · {i.workflow.returnReason}
+              待重新提交{i.workflow.returnReason && ` · ${i.workflow.returnReason}`}
             </AlertDescription>
           </Alert>
         )}
@@ -1769,9 +1768,6 @@ function EditorContent({
               dealers={dealers}
               masterDealers={activeScopeDealers}
               threshold={state.healthThresholds?.dealerYellow ?? 3}
-              sourceVersionId={state.planningVersion?.sourceVersionId}
-              sourceRevision={state.planningVersions?.find(version => version.id === state.planningVersion?.sourceVersionId)?.revision}
-              comparisonIdentity={identity.email}
             />
           )}
           {activeStep === 3 && (
@@ -2351,7 +2347,7 @@ function EditorContent({
                 <span>
                   {editable
                     ? apiMode
-                      ? "输入金额或比例 · 编辑后请保存草稿"
+                      ? "输入金额或比例 · 编辑后请保存"
                       : "输入金额或比例 · 修改即时保存"
                     : "经销商分配明细 · 只读"}
                 </span>
@@ -2493,7 +2489,7 @@ function EditorContent({
                 onBlur={() => {
                   if (changeReason !== (i.changeReason || "")) update({ changeReason });
                 }}
-                placeholder="选填，可补充本版名单、金额或预留变化说明"
+                placeholder="选填，可补充本次名单、金额或预留变化说明"
               />
             </Card>
           )}
@@ -2501,14 +2497,14 @@ function EditorContent({
             <Card className="panel v20-reserve-review" data-review-required={editable && !reserveConfirmed ? "true" : undefined}>
               <Label>
                 <Checkbox
-                  aria-label="已核对本版预算与预留，明确本次分配范围"
+                  aria-label="已核对项目预算与预留，明确本次分配范围"
                   checked={!editable || reserveConfirmed}
                   disabled={!editable || previouslySubmitted}
                   onCheckedChange={(checked) =>
                     acknowledgeReserve(checked === true)
                   }
                 />
-                已核对本版预算与预留，明确本次分配范围
+                已核对项目预算与预留，明确本次分配范围
               </Label>
             </Card>
           )}
@@ -2528,7 +2524,7 @@ function EditorContent({
                     ? "当前方案只读。"
                     : i.workflow?.submitted
                       ? "当前方案已提交，部门提交前仍可修改并重新提交。"
-                      : "分配与预算平衡；提交会自动保存草稿。"}
+                      : "分配与预算平衡，提交时会自动保存。"}
                 </AlertDescription>
               </Alert>
             ))}
@@ -2553,10 +2549,10 @@ function EditorContent({
                   ? hasUnsavedChanges
                     ? "本页修改尚未保存"
                     : savedForSync
-                      ? "草稿已保存"
+                      ? "已保存"
                       : synchronizedRevision
-                        ? "当前修订已提交"
-                        : activeStep < 3 ? "下一步自动保存草稿" : "提交时自动保存草稿"
+                        ? "当前方案已提交"
+                        : activeStep < 3 ? "下一步自动保存" : "提交时自动保存"
                   : "有效修改自动保存到本机"}
               </strong>{" "}
               · {time(i.savedAt)}
@@ -2569,7 +2565,7 @@ function EditorContent({
                   disabled={operation !== null}
                   onClick={handleSaveDraft}
                 >
-                  {operation === "save" ? "正在保存…" : "保存草稿"}
+                  {operation === "save" ? "正在保存…" : "保存"}
                 </Button>}
                 {activeStep < 3 ? (
                   <Button
@@ -2591,7 +2587,7 @@ function EditorContent({
                         <TooltipTrigger asChild>
                           <span tabIndex={0} className="submission-blocked-trigger" aria-label={`无法提交：${submissionReasons.join("；")}`}>
                             <Button variant="default" className="button primary" disabled>
-                              {operation === "publish" ? "正在提交…" : `提交到 ${state.planningVersion?.id || "当前版本"} →`}
+                              {operation === "publish" ? "正在提交…" : "提交方案 →"}
                             </Button>
                           </span>
                         </TooltipTrigger>
@@ -2604,7 +2600,7 @@ function EditorContent({
                 ) : (
                   <Button variant="default" className="button primary" disabled={!canSynchronize}
                     title="提交时自动保存当前方案" onClick={handlePublish}>
-                    {operation === "publish" ? "正在提交…" : `提交到 ${state.planningVersion?.id || "当前版本"} →`}
+                    {operation === "publish" ? "正在提交…" : "提交方案 →"}
                   </Button>
                 )}
               </div>
@@ -2679,7 +2675,7 @@ function EditorContent({
                   disabled={busy || modal.preview.errors.length > 0}
                   onClick={async () => {
                     if (!editable || modal.preview.initiativeId !== i.id || modal.preview.revision !== i.revision || modal.versionId !== state.planningVersion?.id || modal.identityKey !== JSON.stringify(identity) || modal.originalRows !== JSON.stringify(i.rows) || modal.originalOther !== JSON.stringify(i.otherBudgets)) {
-                      notify("身份、版本或草稿已变化，请重新上传预览。", true);
+                      notify("账号或当前项目内容已变化，请重新上传预览。", true);
                       close();
                       return;
                     }
@@ -2708,7 +2704,7 @@ function EditorContent({
               <>
                 <p>
                   {dealerLabel(modal.dealerId)} ·
-                  仅列出本人其他项目的当前草稿投入。
+                  仅列出本人其他项目的当前投入。
                 </p>
                 <div className="table-scroll">
                   <Table containerClassName="overflow-visible">
@@ -2738,7 +2734,7 @@ function EditorContent({
                                 {item.name}
                               </Button>
                             </TableCell>
-                            <TableCell>{item.resourceType}</TableCell>
+                            <TableCell>{resourceName(item.resourceType)}</TableCell>
                             <TableCell sortValue={row.amount}>
                               {wholeMetric(row.amount)}
                             </TableCell>

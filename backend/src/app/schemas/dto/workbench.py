@@ -1,16 +1,15 @@
 import re
 from decimal import Decimal
-from typing import Any, ClassVar, Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.resource_access import AFFILIATION_DEPARTMENTS, RESOURCE_TYPES, SECTORS
+from app.core.resource_access import RESOURCE_TYPES, SECTORS, canonical_resource_key
+from app.schemas.dto.organization_catalog import OrganizationCatalog
 
 
 class AdminUserDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-    sector_options: ClassVar[frozenset[str]] = frozenset({"PCMO", "CRTO", "B2B", "OEM"})
 
     email: str = Field(max_length=255)
     display_name: str = Field(max_length=255)
@@ -37,7 +36,7 @@ class AdminUserDTO(BaseModel):
     @field_validator("affiliation_department")
     @classmethod
     def valid_affiliation_department(cls, value: str | None) -> str | None:
-        if value is not None and value not in AFFILIATION_DEPARTMENTS:
+        if value is not None and len(value) > 32:
             raise ValueError("请选择有效的所属 Department")
         return value
 
@@ -98,7 +97,7 @@ class AdminUserDTO(BaseModel):
         normalized = [item.strip().upper() for item in value]
         if len(normalized) != len(set(normalized)):
             raise ValueError("业务线不可重复")
-        if any(item not in cls.sector_options for item in normalized):
+        if any(item not in SECTORS for item in normalized):
             raise ValueError("业务线仅支持 PCMO、CRTO、B2B、OEM")
         return normalized
 
@@ -290,8 +289,7 @@ class AdminBudgetCreateItemDTO(BaseModel):
     @field_validator("resourceType")
     @classmethod
     def normalize_resource_type(cls, value: str) -> str:
-        resources = {name.lower(): name for name in ("MRD", "SP&A", "ICE Rebate", "Capex")}
-        return resources.get(value.lower(), value)
+        return canonical_resource_key(value)
 
 
 class AdminBudgetEditDTO(AdminBudgetCreateItemDTO):
@@ -343,6 +341,7 @@ class AdminUsersImportDTO(BaseModel):
 
 
 class AdminConfigDTO(BaseModel):
+    organizationCatalog: OrganizationCatalog | None = None
     legendColors: dict[str, dict[str, str]] | None = None
 
     @field_validator("legendColors")
@@ -367,6 +366,7 @@ class AdminConfigDTO(BaseModel):
     budgetReasons: list[dict] | None = Field(default=None, min_length=1, max_length=30)
     guide: dict | None = None
     departmentResources: dict[str, list[str]] | None = None
+    historyResourcesByDepartment: dict[str, list[str]] | None = None
     roleResources: dict[str, list[str]] | None = None
     healthThresholds: dict[str, float] | None = None
     ytdCutoffMonth: int | None = Field(default=None, ge=1, le=12, strict=True)
@@ -399,6 +399,23 @@ class AdminConfigDTO(BaseModel):
                 raise ValueError("历史费用列无效或重复")
         return value
 
+    @field_validator("historyResourcesByDepartment")
+    @classmethod
+    def validate_history_resources_by_department(
+        cls, mapping: dict[str, list[str]] | None,
+    ) -> dict[str, list[str]] | None:
+        if mapping is None:
+            return None
+        normalized = {}
+        for department, resources in mapping.items():
+            key = department.strip().upper()
+            if not key or len(key) > 32 or "|" in key or key in normalized:
+                raise ValueError("历史费用权限的部门无效或重复")
+            if len(resources) != len(set(resources)) or set(resources) - set(RESOURCE_TYPES):
+                raise ValueError("历史资源类型无效或重复")
+            normalized[key] = resources
+        return normalized
+
     @field_validator("departmentResources")
     @classmethod
     def validate_department_resources(cls, value: dict | None) -> dict | None:
@@ -408,8 +425,8 @@ class AdminConfigDTO(BaseModel):
         for department, resources in value.items():
             name = department.strip().upper()
             parts = name.split("|")
-            valid = (len(parts) == 1 and parts[0] in AFFILIATION_DEPARTMENTS) or (
-                len(parts) == 2 and parts[0] in SECTORS and parts[1] in AFFILIATION_DEPARTMENTS
+            valid = bool(parts[-1]) and len(parts[-1]) <= 32 and (
+                len(parts) == 1 or (len(parts) == 2 and parts[0] in SECTORS)
             )
             if not valid or name in normalized:
                 raise ValueError("部门名称无效或重复")

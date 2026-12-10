@@ -1,4 +1,5 @@
 import "./legend-colors.css";
+import { useOrganizationLabels } from "./OrganizationLabels";
 import {
   createContext,
   useContext,
@@ -107,10 +108,11 @@ export function InitiativeLabel({ item }: { item: ColorInitiative }) {
 }
 export function DepartmentLabel({ name }: { name: string }) {
   const { departmentColor } = useLegendColors();
+  const { departmentName } = useOrganizationLabels();
   return (
     <span className="legend-department-label">
       <i aria-hidden="true" style={{ background: departmentColor(name) }} />
-      {name}
+      {departmentName(name)}
     </span>
   );
 }

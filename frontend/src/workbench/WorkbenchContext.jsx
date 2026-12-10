@@ -1,6 +1,7 @@
-import { identityScopeKey, invalidateAuthorizedReads } from "./identity-scope";
+import { identityScopeKey, invalidateAuthorizedReads, planningIdentityKey } from "./identity-scope";
 import { navigationFor } from "./navigation";
 import { keepUnchanged, watchLiveRead } from "./live-read";
+import { OrganizationProvider } from "./OrganizationLabels";
 import { LegendColorProvider } from "./LegendColors";
 import {
   useCallback,
@@ -11,7 +12,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { catalogOptions, organizationCatalog } from "./domain/organization-catalog.js";
 import { isActiveDealer } from "./domain/dealer-history";
+import { SECTORS } from "./domain/sectors.js";
 import E from "./domain/engine.js";
 import DATA from "./domain/demo-data.json";
 import * as api from "./api.js";
@@ -43,24 +46,26 @@ const portalMode = isPortalEntry();
 const demoMode = !portalMode && import.meta.env.VITE_DATA_MODE === "demo";
 if (!demoMode && !portalMode) api.acceptPortalEmail();
 
-export const roles = E.DEPARTMENTS.flatMap((department) => [
+const demoRolesFor = (catalog) => organizationCatalog(catalog).departments.flatMap(({ key: department, label }) => [
   ...[1, 2].map((number) => ({
     key: `owner-${department}-${number}`,
     role: "owner",
     department,
     ownerId: `${department}-${number}`,
-    label: `${department} · Marketer ${number}`,
+    label: `${label} · Marketer ${number}`,
   })),
   {
     key: `lead-${department}`,
     role: "lead",
     department,
-    label: `${department} · 部门负责人`,
+    label: `${label} · 部门负责人`,
   },
 ]).concat([
-  { key: "management", role: "management", sectors: ["PCMO", "CRTO", "B2B", "OEM"], label: "管理层 · 只读统览" },
+  { key: "management", role: "management", sectors: SECTORS, label: "管理层 · 只读统览" },
   { key: "admin", role: "admin", label: "管理员 · 数据与配置" },
 ]);
+
+export const roles = demoRolesFor();
 
 const homeFor = (identity) =>
   identity.role === "owner"
@@ -70,9 +75,9 @@ const homeFor = (identity) =>
       : identity.role === "admin"
         ? "admin-versions"
         : "management";
-const blankDepartments = () =>
+const blankDepartments = (catalog) =>
   Object.fromEntries(
-    E.DEPARTMENTS.map((id) => [
+    catalogOptions(catalog, "departments").map(({ key: id }) => [
       id,
       { id, status: "collecting", versions: [], comments: [] },
     ]),
@@ -107,7 +112,7 @@ export function normalizeWorkspace(payload) {
   const state = {
     ...blankState(),
     ...incoming,
-    departments: { ...blankDepartments(), ...(incoming.departments || {}) },
+    departments: { ...blankDepartments(incoming.organizationCatalog), ...(incoming.departments || {}) },
     initiatives: incoming.initiatives || payload.data?.initiatives || [],
     publications: incoming.publications || {},
     audit: incoming.audit || [],
@@ -197,7 +202,8 @@ export function WorkbenchProvider({ children }) {
   const [data, setData] = useState(
     demoMode ? DATA : { dealers: [], distributorDirectory: [] },
   );
-  const [identity, setIdentityState] = useState(demoMode ? roles[0] : null);
+  const demoRoles = useMemo(() => demoMode ? demoRolesFor(state.organizationCatalog) : [], [state.organizationCatalog]);
+  const [identity, setIdentityState] = useState(demoMode ? demoRoles[0] : null);
   const [previewActor, setPreviewActor] = useState(null);
   const [switchingPreview, setSwitchingPreview] = useState(false);
   const previewSwitch = useRef(false);
@@ -269,11 +275,12 @@ export function WorkbenchProvider({ children }) {
     setStorageWarning("");
     try {
       let response;
+      const savedAdminVersion = options.location?.page?.startsWith("admin-") && options.location.version;
       try {
-        response = options.location?.version ? await api.workspace(options.location.version) : await api.workspace();
+        response = await api.workspace(options.current ? "" : savedAdminVersion || undefined);
       } catch (error) {
-        if (!options.location?.version || ![403, 404].includes(error.status)) throw error;
-        response = await api.workspace();
+        if (!savedAdminVersion || ![403, 404].includes(error.status)) throw error;
+        response = await api.workspace("");
       }
       const workspace = normalizeWorkspace(response);
       if (epoch !== sessionEpoch.current) return false;
@@ -414,10 +421,20 @@ export function WorkbenchProvider({ children }) {
     return watchLiveRead(async active => {
       const incoming = await api.currentIdentity();
       if (!active() || epoch !== sessionEpoch.current) return;
-      if (identityScopeKey(incoming) !== identityScopeKey(identity)) {
-        clearApiWorkspace();
-        await refresh({ preservePage: true });
+      if (identityScopeKey(incoming) === identityScopeKey(identity)) return;
+      const planningScope = { includeHistoryExpenses: false };
+      if (identityScopeKey(incoming, planningScope) === identityScopeKey(identity, planningScope)) {
+        // History grants change the dealer projection independently of local allocations.
+        const fresh = normalizeWorkspace(await api.workspace());
+        if (!active() || epoch !== sessionEpoch.current ||
+          identityScopeKey(fresh.identity) !== identityScopeKey(incoming)) return;
+        replaceState({ ...stateRef.current, reference: fresh.state.reference });
+        setData(old => ({ ...old, dealers: fresh.data.dealers, historySnapshot: fresh.data.historySnapshot }));
+        setIdentityState(old => ({ ...old, historyExpenseResources: fresh.identity.historyExpenseResources }));
+        return;
       }
+      clearApiWorkspace();
+      await refresh({ preservePage: true });
     }, { onError: error => {
       if (epoch === sessionEpoch.current && [401, 403, 404].includes(error.status)) {
         clearApiWorkspace();
@@ -442,6 +459,13 @@ export function WorkbenchProvider({ children }) {
       const versions = await api.planningVersions();
       if (!active() || epoch !== sessionEpoch.current || before !== stateRef.current || !idle()) return;
       const latest = versions.find(version => version.id === versionId);
+      if (identity.role !== "admin") {
+        const current = versions.find(version => version.open) || versions[0];
+        if (current?.id !== versionId) {
+          if (!dirtyIds.size) await refresh({ current: true, preservePage: page !== "editor" });
+          return;
+        }
+      }
       if (latest && latest.revision === before.planningVersion?.revision) {
         if (keepUnchanged(before.planningVersions, versions) !== before.planningVersions)
           replaceState({ ...before, planningVersions: versions });
@@ -456,7 +480,7 @@ export function WorkbenchProvider({ children }) {
       if (!active() || epoch !== sessionEpoch.current || before !== stateRef.current || !idle()) return;
       if (incoming.identity?.email !== identity.email ||
           Boolean(incoming.identity?.preview?.readOnly) !== Boolean(identity.preview?.readOnly)) return;
-      if (keepUnchanged(identity, incoming.identity) !== identity) {
+      if (planningIdentityKey(incoming.identity) !== planningIdentityKey(identity)) {
         await refresh();
         return;
       }
@@ -489,7 +513,7 @@ export function WorkbenchProvider({ children }) {
         const withoutCleared = ids => new Set([...ids].filter(id => !clearedIds.has(id)));
         setDirtyIds(withoutCleared);
         setSavedForSyncIds(withoutCleared);
-        if ([...clearedIds].some(id => dirtyIds.has(id))) notify("管理员已清空本版草稿，已载入重置后的项目。");
+        if ([...clearedIds].some(id => dirtyIds.has(id))) notify("管理员已重置项目分配，已重新载入当前数据。");
       }
       if (keepUnchanged(before, next) !== before) {
         replaceState(next);
@@ -604,15 +628,15 @@ export function WorkbenchProvider({ children }) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(stateRef.current));
         replaceState(structuredClone(stateRef.current));
         setSavedForSyncIds((old) => new Set([...old, String(id)]));
-        notify("草稿已保存。");
+        notify("已保存。");
         return true;
       }
       const latest = useLatestRevision ? await api.getDraft(id) : null;
       if (epoch !== sessionEpoch.current) return false;
       if (latest) {
-        if (wasDraftCleared(current, latest)) throw new Error("管理员已清空本版草稿，请重新核对分配后导入。");
+        if (wasDraftCleared(current, latest)) throw new Error("管理员已重置项目分配，请重新核对后导入。");
         if (latest.revision !== serverRevisions[id]) {
-          throw new Error("服务器上的草稿已变化，请刷新核对后重新导入方案。");
+          throw new Error("服务器上的项目分配已更新，请刷新核对后重新导入方案。");
         }
       }
       const result = await api.saveDraft(
@@ -625,7 +649,7 @@ export function WorkbenchProvider({ children }) {
       const unchanged = acceptSavedDraft(id, saved, requested);
       if (unchanged)
         setSavedForSyncIds((old) => new Set([...old, String(id)]));
-      notify("草稿已保存。");
+      notify("已保存。");
       return true;
     } catch (error) {
       if (epoch !== sessionEpoch.current) return false;
@@ -636,8 +660,8 @@ export function WorkbenchProvider({ children }) {
       });
       notify(
         error.status === 409
-          ? `${error.message || "草稿或版本状态已变化"} 当前编辑仍保留，请刷新后处理。`
-          : error.message || "草稿保存失败，请重试。",
+          ? `${error.message || "项目数据或提交状态已变化"} 当前编辑仍保留，请刷新后处理。`
+          : error.message || "保存失败，请重试。",
         true,
       );
       return false;
@@ -726,7 +750,7 @@ export function WorkbenchProvider({ children }) {
       if (epoch !== sessionEpoch.current) return false;
       notify(
         error.status === 409
-          ? `${error.message || "草稿或版本状态已变化"} 当前编辑仍保留，请刷新后处理。`
+          ? `${error.message || "项目数据或提交状态已变化"} 当前编辑仍保留，请刷新后处理。`
           : error.message || "同步失败，请重试。",
         true,
       );
@@ -791,6 +815,13 @@ export function WorkbenchProvider({ children }) {
     }
   };
   const saveConfig = async (value) => {
+    if (demoMode && (value.organizationCatalog || value.legendColors || value.historyResourcesByDepartment)) {
+      if (identity?.role !== "admin") return false;
+      return mutate(next => {
+        Object.assign(next, value);
+        next.configRevision = (next.configRevision || 0) + 1;
+      }, "配置已保存。");
+    }
     const epoch = sessionEpoch.current;
     try {
       const result = await api.updateConfig({
@@ -894,7 +925,7 @@ export function WorkbenchProvider({ children }) {
         if (id) return false;
         setInitiativeId("");
         setPage("home");
-        notify("当前版本没有可查看的 Initiative。");
+        notify("当前没有可查看的 Initiative。");
         setMobileNav(false);
         return true;
       }
@@ -908,7 +939,7 @@ export function WorkbenchProvider({ children }) {
   const setIdentity = (next) => {
     if (!demoMode) return false;
     const chosen =
-      typeof next === "string" ? roles.find((role) => role.key === next) : next;
+      typeof next === "string" ? demoRoles.find((role) => role.key === next) : next;
     if (!chosen || !inputReady()) return false;
     setIdentityState(chosen);
     setPage(homeFor(chosen));
@@ -937,7 +968,7 @@ export function WorkbenchProvider({ children }) {
     switchingPreview,
     startUserPreview,
     stopUserPreview,
-    roles: demoMode ? roles : users,
+    roles: demoMode ? demoRoles : users,
     apiMode: !demoMode,
     portalMode,
     devEmail,
@@ -976,7 +1007,7 @@ export function WorkbenchProvider({ children }) {
     scenarioEpoch,
     inputReady,
   };
-  return <Context.Provider value={value}><LegendColorProvider colors={state.legendColors}>{children}</LegendColorProvider></Context.Provider>;
+  return <Context.Provider value={value}><OrganizationProvider catalog={state.organizationCatalog}><LegendColorProvider colors={state.legendColors}>{children}</LegendColorProvider></OrganizationProvider></Context.Provider>;
 }
 
 export function useWorkbench() {

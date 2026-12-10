@@ -1,4 +1,5 @@
 import { FilterMenu } from "./FilterMenu";
+import { catalogLabel } from "../domain/organization-catalog";
 import E from "../domain/engine.js";
 import {
   filterManagementItems,
@@ -7,7 +8,7 @@ import {
 } from "../domain/management-filters";
 import { orderedResourceTypes } from "./V19PortfolioVisuals.jsx";
 
-export function resolveManagementFilters(items, selections = {}) {
+export function resolveManagementFilters(items, selections = {}, catalog) {
   let filters = selections;
   let scopedItems = items;
   const fields = [];
@@ -22,12 +23,14 @@ export function resolveManagementFilters(items, selections = {}) {
       if (!value || options.has(value)) continue;
       if (
         resourceDepartments.length &&
+        E.DEPARTMENTS.includes(item.department?.toUpperCase()) &&
         Object.hasOwn(E.RESOURCE_DEPARTMENT, value) &&
         !resourceDepartments.includes(E.RESOURCE_DEPARTMENT[value])
       ) continue;
       options.set(value, key === "initiative"
-        ? { value, label: item.name, scope: [item.sector, item.department].filter(Boolean).join(" / ") }
-        : { value, label: value });
+        ? { value, label: item.name, scope: [item.sector, catalogLabel(catalog, "departments", item.department)].filter(Boolean).join(" / ") }
+        : { value, label: key === "department" ? catalogLabel(catalog, "departments", value)
+          : key === "resourceType" ? catalogLabel(catalog, "resources", value) : value });
     }
     fields.push({
       key,

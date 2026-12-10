@@ -88,7 +88,7 @@
   align-items: stretch;
   max-inline-size: 100%;
 }
-@media (max-width: 640px) {
+@container workbench (max-width: 640px) {
   .v19-fidelity-shell .actions:has(> button ~ button):not(:has(> :not(button, [hidden]), > button[data-size^="icon"])),
   [data-slot="dialog-footer"]:has(> button ~ button):not(:has(> :not(button))) {
     grid-auto-flow: row;

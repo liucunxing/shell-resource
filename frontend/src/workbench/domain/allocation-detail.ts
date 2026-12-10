@@ -43,6 +43,7 @@ export function allocationColumnGroups(
   editable = false,
   splitDealerIdentity = false,
   showRsm = true,
+  resourceName: (key: string) => string = (key) => key,
 ): DetailColumnGroup[] {
   return [
     {
@@ -98,7 +99,7 @@ export function allocationColumnGroups(
         ["investment", "历史投资总额（K$）"],
         ...EXPENSE_COLUMN_ORDER.filter((type) => expenses.includes(type)).map(
           (type) =>
-            [`expense:${type}`, `${type}（K$）`] as [string, string],
+            [`expense:${type}`, `${resourceName(type)}（K$）`] as [string, string],
         ),
         ["yield", "Yield（C3÷投资）"],
         ["investmentShare", "历史投资占比（%）"],

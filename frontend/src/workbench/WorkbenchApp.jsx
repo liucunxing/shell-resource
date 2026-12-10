@@ -136,7 +136,7 @@ export default function WorkbenchApp() {
     if (!header) return;
     const workspace = document.documentElement;
     const measure = () => workspace.style.setProperty(
-      "--appnav-height", `${header.getBoundingClientRect().height}px`,
+      "--appnav-height", `${header.offsetHeight}px`,
     );
     const observer = new ResizeObserver(measure);
     observer.observe(header);
@@ -297,14 +297,15 @@ export function PortalLogin({
   const loginEmail = (editable ? draftEmail : email).trim();
   return (
     <main className="login-shell">
-      <section className="login-story" aria-label="壳牌资源投资工作台介绍">
+      <section className="login-story" aria-label="资源投资工作台介绍">
         <div className="login-brand">
           <span className="login-brandmark" aria-hidden="true">
             <ChartLineUp size={28} weight="bold" />
           </span>
           <span>
-            <strong>壳牌 · 资源投资</strong>
-            <small>RESOURCE INVESTMENT</small>
+            <strong>资源投资工作台</strong>
+            <small>RESOURCE STUDIO</small>
+            <span className="login-slogan">让资源 分得细 看得全</span>
           </span>
         </div>
 
@@ -390,14 +391,14 @@ export function PortalLogin({
             <ArrowRight size={20} weight="bold" aria-hidden="true" />
           </Button>
 
-          <p className="login-session-note">
-            <LockKey size={15} aria-hidden="true" />
-            {editable
-              ? "仅限已获授权的内部用户使用。"
-              : "请从已授权的帆软 Portal 链接跳转至本系统；直接访问不会建立登录身份。"}
-          </p>
+          {!editable && (
+            <p className="login-session-note">
+              <LockKey size={15} aria-hidden="true" />
+              请从已授权的帆软 Portal 链接跳转至本系统；直接访问不会建立登录身份。
+            </p>
+          )}
         </form>
-        <p className="login-footer">壳牌资源投资规划工作台 · 内部系统</p>
+        <p className="login-footer">Resource Studio 资源投资工作台</p>
       </section>
     </main>
   );

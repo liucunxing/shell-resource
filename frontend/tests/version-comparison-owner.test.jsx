@@ -59,3 +59,18 @@ it("matches management filters against each version's own attribution and the st
   expect(all.some(node => node.props.sortValue === 111)).toBe(true);
   expect(all.some(node => node.props.sortValue === 222)).toBe(false);
 });
+
+it.each([["department", "departments", "MKT"], ["resourceType", "resources", "MRD"]])(
+  "uses renamed %s labels in search and retains the original group key for detail",
+  (dimension, group, key) => {
+    harness.context.state.organizationCatalog = { departments: [], resources: [],
+      [group]: [{ key, label: "已调整名称", enabled: false }] };
+    harness.slots[2] = dimension;
+    harness.slots[3] = { previous: [{ ...original, [dimension]: key }], current: [] };
+    harness.slots[6] = "调整名称";
+    const button = nodes(render()).find(node => node.props.children === "已调整名称");
+    expect(button).toBeDefined();
+    button.props.onClick();
+    expect(harness.slots.at(-1)).toMatchObject({ key, dimension, name: "已调整名称" });
+  },
+);

@@ -3,14 +3,14 @@
 [data-slot="table-container"][data-table-scroll="self"],
 [data-slot="table-container"][data-table-scroll="parent"] {
   max-width: 100%;
-  max-height: 70dvh;
+  max-height: var(--workbench-table-max-height, 70dvh);
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 .table-scroll:has(> [data-table-scroll="parent"]),
 .v19-dealer-detail-scroll:has(> [data-table-scroll="parent"]) {
-  max-height: 70dvh;
+  max-height: var(--workbench-table-max-height, 70dvh);
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -86,7 +86,7 @@
 
 /* Two frozen columns would occupy the entire phone viewport. Keep the whole
    header frozen vertically, but let every column scroll horizontally. */
-@media (max-width: 640px) {
+@container workbench (max-width: 640px) {
   [data-slot="table"] :is(th, td) {
     position: static !important;
   }

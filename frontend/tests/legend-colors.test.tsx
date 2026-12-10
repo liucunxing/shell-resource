@@ -39,19 +39,53 @@ describe("configured legend colors", () => {
     expect(html).toContain('font-size:17px');
     expect(html).toContain('textLength="80"');
   });
+  it("draws separate resource arcs and a complete single-category ring", () => {
+    const parts = [
+      { label: "ICE Rebate", value: 50000000, color: "#ee8700", onClick: () => {} },
+      { label: "MRD", value: 8000000, color: "#003c88" },
+      { label: "SP&A", value: 132756700, color: "#008344" },
+      { label: "Capex", value: 100000000, color: "#611962" },
+    ];
+    const html = renderToStaticMarkup(<BudgetDonut parts={parts} center="4" caption="个资源大类" />);
+    expect((html.match(/<path /g) || [])).toHaveLength(4);
+    expect(html).not.toContain("stroke-dasharray");
+    expect(html).toContain('role="button"');
+    const single = renderToStaticMarkup(<BudgetDonut parts={[parts[0]]} center="1" caption="个资源大类" />);
+    expect(single).toContain('stroke="#ee8700"');
+    expect(single).not.toContain("<path ");
+  });
   it("stores only overrides; empty fields restore defaults and invalid values are rejected", () => {
     expect(legendColorPayload({initiatives:{b:"#AABBCC"}, resources:{MRD:"#abcdef"}})).toEqual({initiatives:{b:"#AABBCC"},resources:{MRD:"#ABCDEF"},departments:{}});
     expect(() => legendColorPayload({ resources: { MRD: "red" } })).toThrow();
     expect(() => legendColorPayload({ resources: { MRD: "#fff" } })).toThrow();
     expect(resolveResourceColor("MRD", {resources:{MRD:"url(https://bad)"}})).toBe("#003C88");
   });
-  it("exposes only resource and department settings while retaining stored legacy values", () => {
+  it("adds historical permissions beside the two catalogs while retaining stored legacy colors", () => {
     vi.mocked(useWorkbench).mockReturnValue({ state: { legendColors: colors, initiatives: [item] }, view: { initiatives: [item] }, identity: { email: "admin@example.test" }, saveConfig: vi.fn(), previewMode: false } as never);
     const html = renderToStaticMarkup(<AdminLegendColors />);
     expect(html).toContain("资源大类");
     expect(html).toContain("部门");
+    expect(html).toContain("历史费用权限");
     expect(html).not.toContain('>Initiative</button>');
     expect(html).not.toContain("项目甲颜色选择");
     expect(legendColorPayload(colors).initiatives).toEqual(colors.initiatives);
+  });
+  it("shows the current resource name and only asks for a name when adding an entry", () => {
+    vi.mocked(useWorkbench).mockReturnValue({
+      state: {
+        organizationCatalog: {
+          departments: [{ key: "CAPEX", label: "NRD", enabled: true }],
+          resources: [{ key: "MRD", label: "市场费用", enabled: true }],
+        },
+      },
+      identity: { email: "admin@example.test" },
+      saveConfig: vi.fn(),
+      previewMode: false,
+    } as never);
+    const html = renderToStaticMarkup(<AdminLegendColors />);
+    expect(html).toContain('value="市场费用"');
+    expect(html).toContain("新增资源大类名称");
+    expect(html).not.toContain("编码");
+    expect(html).not.toContain("MRD");
   });
 });

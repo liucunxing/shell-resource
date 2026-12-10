@@ -7,10 +7,10 @@ export function navigationFor(identity, hasOwnInitiatives) {
         "editor",
         PencilLine,
         "拆分工作台",
-        "进入最近更新的草稿",
+        "进入最近更新的 Initiative",
       ],
       ["portfolio", ChartDonut, "我的投入组合", "本人全部 Initiative 叠加分析"],
-      ["submissions", ClipboardText, "草稿与提交", "批量校验与提交"],
+      ["submissions", ClipboardText, "方案提交", "批量校验与提交"],
     ];
   if (identity.role === "owner") return ownerNavigation;
   if (identity.role === "lead")

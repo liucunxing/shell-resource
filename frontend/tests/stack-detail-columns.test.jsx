@@ -6,6 +6,9 @@ vi.mock("react", async original => ({ ...(await original()), useState(initial) {
 }}));
 vi.mock("../src/workbench/LegendColors", async original => ({ ...(await original()),useLegendColors:()=>({resourceColor:()=>"#003C88",initiativeColor:()=>"#003C88"}) }));
 import { V19Stack } from "../src/workbench/pages/V19PortfolioVisuals.jsx";
+vi.mock("../src/workbench/OrganizationLabels", () => ({
+  useOrganizationLabels: () => ({ resourceName: key => key === "MRD" ? "市场资源" : key }),
+}));
 import { allocationColumnGroups } from "../src/workbench/domain/allocation-detail";
 const items=[{id:"i",name:"Project",resourceType:"MRD",sector:"PCMO",budget:100000,rows:[{dealerId:"a",amount:60000},{dealerId:"b",amount:30000},{dealerId:"c",amount:10000}],otherBudgets:[]}];
 const dealers=[
@@ -30,7 +33,8 @@ it("shows RSM only for PCMO rows in mixed-sector views",()=>{
  expect(cells(tree,"rsm").map(text)).toContain("R1");
 });
 it("uses detail columns without support/note, plus resource mix and authorized expenses",()=>{
- const keys=headers(render()).map(n=>n.props["data-column"]);
+ const columns=headers(render()), keys=columns.map(n=>n.props["data-column"]);
+ expect(text(columns.find(n=>n.props["data-column"]==="expense:MRD"))).toContain("市场资源（K$）");
  expect(keys.filter(k=>k!=="mix" && k!=="code")).toEqual(allocationColumnGroups(["MRD","SP&A"]).filter(g=>g.key!=="support").flatMap(g=>g.columns.map(c=>c[0])));
  for(const key of ["initiative","support","note","expense:Capex","expense:ICE Rebate"])expect(keys).not.toContain(key);
 });

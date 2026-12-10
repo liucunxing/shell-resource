@@ -1,5 +1,9 @@
 .resource-detail-drawer {
-  width: min(var(--detail-width, 70vw), calc(100vw - 24px));
+  --detail-scale: var(--workbench-frame-scale, 1);
+  /* Sheet is portaled outside the canvas. Keep its bounds in viewport pixels. */
+  zoom: var(--detail-scale);
+  width: calc(min(var(--detail-width, 70vw), 100vw - 24px) / var(--detail-scale));
+  height: auto;
   max-width: none;
   color: #394b58;
   font-size: 13px;
@@ -13,7 +17,7 @@
   border-bottom: 1px solid #d6e0e6;
   background: #f2f5f7;
   min-width: 0;
-  max-height: 35dvh;
+  max-height: calc(35dvh / var(--detail-scale));
   overflow: auto;
   overflow-wrap: anywhere;
 }
@@ -82,6 +86,11 @@
   background: #edf2f5;
   color: #344b59;
   font-size: 12px;
+  white-space: nowrap;
+}
+.resource-detail-section [data-slot="table-head"] .table-sort-button {
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 .resource-detail-section td {
   font-size: 12px;
@@ -424,7 +433,8 @@
     grid-template-columns: 1fr;
   }
   .resource-detail-drawer {
-    width: 100vw;
+    left: 0;
+    width: auto;
   }
   .resource-detail-content {
     padding: 15px;

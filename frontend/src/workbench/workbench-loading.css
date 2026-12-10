@@ -15,7 +15,7 @@
 .workbench-loading .loading-row { display: grid; grid-template-columns: 2fr repeat(3, 1fr); gap: 8%; padding: 16px 0; }
 .workbench-loading .loading-row + .loading-row { border-top: 1px solid #edf0f2; }
 @keyframes workbench-loading-wave { from { background-position: 100% 0; } to { background-position: 0 0; } }
-@media (max-width: 640px) {
+@container workbench (max-width: 640px) {
   .workbench-loading .loading-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -1,3 +1,4 @@
+import { organizationLabels } from "../OrganizationLabels";
 import { keepUnchanged, readWhileMounted } from "../live-read";
 import { wholeMetric } from "../domain/metric-precision";
 import { Alert, AlertDescription } from "../../components/ui/alert";
@@ -23,7 +24,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as api from "../api.js";
 import { useWorkbench } from "../WorkbenchContext.jsx";
 import E from "../domain/engine.js";
-import { PageHead } from "./OverviewPages.jsx";
+import { InvestmentScopeBar, PageHead } from "./OverviewPages.jsx";
 import { PlanningSummaryAmount } from "./PlanningSummaryAmount";
 import { PlanningVersionBar } from "./PlanningVersionBar.jsx";
 import { WorkflowDialog } from "./WorkflowDialog.jsx";
@@ -57,6 +58,7 @@ export function departmentWindowOpen(version) {
 export function DepartmentReviewPage() {
   const { state, identity, refresh, notify, previewMode, apiMode } =
     useWorkbench();
+  const { departmentName } = organizationLabels(state.organizationCatalog);
   const scopes = useMemo(
     () => [
       ...new Map(
@@ -82,6 +84,7 @@ export function DepartmentReviewPage() {
     [busy, setBusy] = useState(false);
   const [sort, setSort] = useState({ key: "name", direction: 1 });
   const current = state.planningVersion;
+  const ReviewScopeBar = identity.role === "admin" ? PlanningVersionBar : InvestmentScopeBar;
   const fetchReview = async () => {
     if (!allScopes) return api.departmentReview(current.id, selectedScope.sector, selectedScope.department);
     const results = await Promise.all(scopes.map(([, item]) =>
@@ -161,7 +164,7 @@ export function DepartmentReviewPage() {
         });
       } else {
         if (!departmentWindowOpen(result?.version || current))
-          throw Error("当前版本已停用，不能提交或撤回部门方案。");
+          throw Error("当前未开放提交，不能提交或撤回部门方案。");
         await api.reviewDepartment(current.id, dialog.action, {
           ...selectedScope,
           expected_revision: dialog.revision,
@@ -193,12 +196,12 @@ export function DepartmentReviewPage() {
       <PageHead
         eyebrow="DEPARTMENT CONFIRMATION"
         title={identity.role === "admin" ? "部门方案与驳回" : "部门方案提交"}
-        description="核对 Owner 提交情况后，统一提交管理层；版本开放时可撤回修改。"
+        description="核对 Owner 提交情况后，统一提交管理层。开放提交期间可撤回修改。"
       />
-      <PlanningVersionBar
+      <ReviewScopeBar
         scope={
           scopes.length <= 1 && selectedScope
-            ? `${selectedScope.sector} / ${selectedScope.department}`
+            ? `${selectedScope.sector} / ${departmentName(selectedScope.department)}`
             : ""
         }
       >
@@ -212,15 +215,15 @@ export function DepartmentReviewPage() {
               {identity.role === "admin" && <NativeSelectOption value="__all__">全部</NativeSelectOption>}
               {scopes.map(([key, item]) => (
                 <NativeSelectOption key={key} value={key}>
-                  {item.sector} · {item.department}
+                  {item.sector} · {departmentName(item.department)}
                 </NativeSelectOption>
               ))}
             </NativeSelect>
           </Label>
         )}
-      </PlanningVersionBar>
+      </ReviewScopeBar>
       {!current ? (
-        <div className="empty">请由管理员创建并发布规划版本。</div>
+        <div className="empty">当前没有可提交的部门方案。</div>
       ) : (
         <>
           {error && !dialog && (
@@ -274,8 +277,8 @@ export function DepartmentReviewPage() {
             </div>
             <p className="studio-table-note">
               部门提交前 Owner 可直接修改；撤回部门提交后，当前部门全部 Owner 恢复编辑，已有提交保留。
-              保存修改后须重新提交，未修改的项目无需重复提交。管理员停用版本后，部门不能再提交或撤回。
-              {identity.role === "admin" && " 管理员驳回会开放当前版本全部部门，不受查看范围限制，。"}
+              保存修改后须重新提交。管理员关闭提交后，部门不能再提交或撤回。
+              {identity.role === "admin" && " 管理员驳回会开放当前版本全部部门，不受查看范围限制。"}
             </p>
             <div className="table-scroll v20-review-scroll">
               <Table sortingMode="manual" containerClassName="overflow-visible">
@@ -294,7 +297,7 @@ export function DepartmentReviewPage() {
                       <TableCell>
                         <strong>{item.name}</strong>
                       </TableCell>
-                      {allScopes && <><TableCell>{item.sector}</TableCell><TableCell>{item.department}</TableCell></>}
+                      {allScopes && <><TableCell>{item.sector}</TableCell><TableCell>{departmentName(item.department)}</TableCell></>}
                       <TableCell>{item.ownerLabel || item.ownerId}</TableCell>
                       <TableCell>
                         <Badge

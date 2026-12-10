@@ -59,7 +59,7 @@ describe("V20 batch submission reserve review", () => {
     };
     useWorkbench.mockReturnValue(context);
     const submitButton = (html) =>
-      html.match(/<button[^>]*>提交本版所有已配平项目<\/button>/)?.[0];
+      html.match(/<button[^>]*>提交所有已配平项目<\/button>/)?.[0];
     expect(submitButton(renderToStaticMarkup(<SubmissionPage />))).toContain(
       'disabled=""',
     );
@@ -101,7 +101,7 @@ it("allows blank-reason resubmission in a copied version before department confi
     editorOperations: {}, notify: vi.fn(), loadDistributorDirectory: vi.fn() };
   useWorkbench.mockReturnValue(context);
   const html = renderToStaticMarkup(<EditorPage />);
-  const submit = html.match(/<button[^>]*>提交到 202701 →<\/button>/)?.[0];
+  const submit = html.match(/<button[^>]*>提交方案 →<\/button>/)?.[0];
   expect(submit).toBeTruthy();
   expect(submit).not.toContain('disabled=""');
   expect(html).not.toContain("请填写本版变更原因");
@@ -109,11 +109,11 @@ it("allows blank-reason resubmission in a copied version before department confi
   item.rows[0].amount -= 1;
   context.view = E.selectView(state, identity);
   const unbalanced = renderToStaticMarkup(<EditorPage />);
-  expect(unbalanced.match(/<button[^>]*>提交到 202701 →<\/button>/)?.[0]).toContain('disabled=""');
+  expect(unbalanced.match(/<button[^>]*>提交方案 →<\/button>/)?.[0]).toContain('disabled=""');
 
   item.workflow.editable = false;
   context.view = E.selectView(state, identity);
   const locked = renderToStaticMarkup(<EditorPage />);
-  expect(locked).not.toContain(">保存草稿<");
-  expect(locked).not.toContain(">提交到 202701 →<");
+  expect(locked).not.toContain(">保存<");
+  expect(locked).not.toContain(">提交方案 →<");
 });

@@ -1,3 +1,5 @@
+import { catalogLabel, catalogOptions } from "../domain/organization-catalog";
+import { SECTORS } from "../domain/sectors.js";
 import { MoneyInput } from "./MoneyInput";
 import { wholeMetric } from "../domain/metric-precision";
 import { AlertDescription } from "@/components/ui/alert";
@@ -70,6 +72,8 @@ export function initiativePayload(row) {
   const budget = Number(row.budget);
   const issues = [
     ["name", !row.name?.trim(), "请填写 Initiative 名称"],
+    ["department", !row.department, "请选择部门"],
+    ["resourceType", !row.resourceType, "请选择资源大类"],
     ["ownerId", !row.ownerId?.trim(), "请选择 Owner"],
     [
       "budget",
@@ -79,7 +83,6 @@ export function initiativePayload(row) {
         budget < 0,
       "预算须为非负整数元",
     ],
-    ["reason", !row.reason?.trim(), "请填写变化原因（每个修改项目必填）"],
   ];
   const issue = issues.find(([, invalid]) => invalid);
   if (issue) {
@@ -98,7 +101,7 @@ export function initiativePayload(row) {
     ownerId: row.ownerId.trim(),
     budget,
     enabled: row.enabled !== false,
-    reason: row.reason.trim(),
+    reason: row.reason?.trim() ?? "",
   };
 }
 
@@ -113,6 +116,9 @@ function InitiativesPage({
   state,
   previewMode,
 }) {
+  const catalog = state.organizationCatalog;
+  const departmentKeys = catalogOptions(catalog, "departments").map(entry => entry.key);
+  const resourceKeys = catalogOptions(catalog, "resources").map(entry => entry.key);
   const fieldRefs = useRef(new Map());
   const [invalidField, setInvalidField] = useState(null);
   const [query, setQuery] = useState("");
@@ -151,8 +157,8 @@ function InitiativesPage({
       [key]: {
         name: "",
         sector: "PCMO",
-        department: "MKT",
-        resourceType: "MRD",
+        department: departmentKeys[0] || "",
+        resourceType: resourceKeys.includes("MRD") ? "MRD" : resourceKeys[0] || "",
         ownerId: "",
         budget: 0,
         enabled: true,
@@ -219,16 +225,22 @@ function InitiativesPage({
       setBusy(false);
     }
   };
-  const choice = (row, key, values, label) => (
+  const choice = (row, key, values, label, group) => (
     <NativeSelect
       aria-label={`${row.name || "新增项目"} ${label}`}
       value={row[key]}
+      ref={node => {
+        const field = `${row._key}:${key}`;
+        if (node) fieldRefs.current.set(field, node);
+        else fieldRefs.current.delete(field);
+      }}
+      aria-invalid={invalidField === `${row._key}:${key}`}
       disabled={busy || previewMode}
       onChange={(event) => edit(row, key, event.target.value)}
     >
       {[...new Set([row[key], ...values])].map((value) => (
         <NativeSelectOption key={value} value={value}>
-          {value || "请选择"}
+          {value ? (group ? catalogLabel(catalog, group, value) : value) : "请选择"}
         </NativeSelectOption>
       ))}
     </NativeSelect>
@@ -280,8 +292,8 @@ function InitiativesPage({
                       <span>{item.name}</span>
                     </TableCell>
                     <TableCell>{item.sector}</TableCell>
-                    <TableCell>{item.department}</TableCell>
-                    <TableCell>{item.resourceType}</TableCell>
+                    <TableCell>{catalogLabel(catalog, "departments", item.department)}</TableCell>
+                    <TableCell>{catalogLabel(catalog, "resources", item.resourceType)}</TableCell>
                     <TableCell>
                       {owners.find((owner) => owner.value === item.ownerId)
                         ?.label || item.ownerId}
@@ -350,7 +362,7 @@ function InitiativesPage({
           </div>
         </div>
         <p className="studio-table-note">
-          修改后请为每个项目填写变化原因（必填）；预算单位为元。校验失败时会定位到需要补充的字段。保存项目配置保留版本的发布与开放状态；修改项目需重新提交，相关部门需重新确认。
+          预算单位为元。校验失败时会定位到对应字段。保存项目配置后，版本的发布与开放状态保留，修改项目需重新提交，相关部门需重新确认。
         </p>
         <div className="studio-table-toolbar">
           <Input
@@ -380,7 +392,7 @@ function InitiativesPage({
                   "Owner",
                   "预算（元）",
                   "状态",
-                  "变化原因（必填）",
+                  "变化原因（选填）",
                 ].map((label) => (
                   <TableHead key={label}>{label}</TableHead>
                 ))}
@@ -409,19 +421,20 @@ function InitiativesPage({
                     {choice(
                       row,
                       "sector",
-                      ["PCMO", "CRTO", "B2B", "OEM"],
+                      SECTORS,
                       "Sector",
                     )}
                   </TableCell>
                   <TableCell>
-                    {choice(row, "department", ["MKT", "ICE", "CAPEX"], "部门")}
+                    {choice(row, "department", departmentKeys, "部门", "departments")}
                   </TableCell>
                   <TableCell>
                     {choice(
                       row,
                       "resourceType",
-                      ["MRD", "SP&A", "ICE Rebate", "Capex"],
+                      resourceKeys,
                       "资源大类",
+                      "resources",
                     )}
                   </TableCell>
                   <TableCell>
@@ -488,14 +501,7 @@ function InitiativesPage({
                   <TableCell>
                     <Input
                       aria-label={`${row.name || "新增项目"} 变化原因`}
-                      ref={(node) => {
-                        const key = `${row._key}:reason`;
-                        if (node) fieldRefs.current.set(key, node);
-                        else fieldRefs.current.delete(key);
-                      }}
-                      aria-invalid={invalidField === `${row._key}:reason`}
-                      placeholder="必填：说明此次修改原因"
-                      required
+                      placeholder="说明此次修改原因"
                       value={row.reason}
                       maxLength={160}
                       disabled={busy || previewMode}

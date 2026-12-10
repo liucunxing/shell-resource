@@ -11,7 +11,11 @@ from app.core.dealer_identity import dealer_identity
 from app.core.departments import departments
 from app.core.distributor_status import distributor_status
 from app.core.history_policy import configured_investment_exchange_rate, configured_ytd_cutoff
-from app.core.resource_access import default_department_resources
+from app.core.resource_access import (
+    configured_history_resources_by_department,
+    default_department_resources,
+    historical_resource_access,
+)
 from app.core.timestamps import iso_timestamp
 from app.dependencies.workbench_user import WorkbenchUser
 from app.models.do.budget import BudgetDO
@@ -226,7 +230,9 @@ class WorkspaceService:
                     budget_ids, admin=self.user.role == "admin"
                 )
             ]
+        catalog = await self.repository.organization_catalog(config)
         state = {
+            "organizationCatalog": catalog.model_dump(),
             "schemaVersion": 3 if version else 2,
             "legendColors": (
                 (config.reference or {}).get("displaySettings", {}).get("legendColors", {})
@@ -248,13 +254,13 @@ class WorkspaceService:
             "initiatives": initiatives,
             "ownInitiatives": own_drafts,
             "departments": {
-                name: {
+                entry.key: {
                     "status": "collecting",
                     "versions": [],
                     "activeVersionId": None,
                     "comments": [],
                 }
-                for name in ("MKT", "ICE", "CAPEX")
+                for entry in catalog.departments
             },
             "reference": snapshot["manifest"],
             "guide": config.guide if config else {"version": 0, "text": ""},
@@ -265,6 +271,10 @@ class WorkspaceService:
             "final": None,
             "configRevision": config.revision if config else 0,
         }
+        if self.user.role == "admin":
+            state["historyResourcesByDepartment"] = configured_history_resources_by_department(
+                config.reference if config else None,
+            )
         return {
             "identity": await self._profile_identity(),
             "state": state,
@@ -360,7 +370,7 @@ class WorkspaceService:
         )
         if budget.revision != payload.expected_revision:
             raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT, detail="草稿已被其他用户修改，请刷新后重试"
+                status_code=status.HTTP_409_CONFLICT, detail="项目分配已更新，请刷新后重试"
             )
         async with self.session.begin_nested():
             await self.repository.replace_rows(
@@ -408,7 +418,7 @@ class WorkspaceService:
         budget = await self._scoped_budget(budget_id, writable=True, for_update=True)
         if budget.revision != payload.expected_revision:
             raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT, detail="草稿已被其他用户修改，请刷新后重试"
+                status_code=status.HTTP_409_CONFLICT, detail="项目分配已更新，请刷新后重试"
             )
         rows, other = (
             await self.repository.rows_for(budget_id),
@@ -422,7 +432,7 @@ class WorkspaceService:
                 item.sector != budget.sector or item.department != budget.department
                 for item in rows
             ):
-                raise HTTPException(422, "名单所属业务线或部门与项目不一致，请核对并重新保存草稿")
+                raise HTTPException(422, "名单所属业务线或部门与项目不一致，请核对后重新保存")
         total = sum((item.distributor_budget_amount for item in rows), Decimal("0")) + sum(
             (item.amount for item in other), Decimal("0")
         )
@@ -716,11 +726,18 @@ class WorkspaceService:
 
     async def _profile_identity(self) -> dict:
         permission = await self.repository.get_permission(self.user.email)
+        config = await self.repository.config()
+        expense_access = historical_resource_access(
+            self.user,
+            config.department_resources if config else None,
+            reference=config.reference if config else None,
+        )
         return {
             **self._identity(),
             "userId": str(permission.id) if permission else None,
             "roles": [self.user.role],
             "adminContacts": await self.repository.administrator_contacts(),
+            "historyExpenseResources": expense_access["resources"],
         }
 
     def _identity(self) -> dict:
@@ -839,7 +856,7 @@ class WorkspaceService:
         if budget.planning_version_id and any(
             item.amount != item.amount.to_integral_value() for item in [*rows, *other]
         ):
-            raise HTTPException(422, "规划版本的分配和预留必须为非负整数元")
+            raise HTTPException(422, "分配和预留必须为非负整数元")
         if len({item.dealerId for item in rows}) != len(rows):
             raise HTTPException(status_code=422, detail="经销商编码不能重复")
         existing = await self.repository.rows_for(budget.id)

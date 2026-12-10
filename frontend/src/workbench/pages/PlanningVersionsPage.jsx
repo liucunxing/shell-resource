@@ -176,7 +176,7 @@ export function PlanningVersionsPage() {
             ＋ 创建规划版本
           </Button>
         </div>
-        <div className="table-scroll">
+        <div className="table-scroll planning-versions-scroll">
           <Table containerClassName="overflow-visible">
             <TableHeader>
               <TableRow>

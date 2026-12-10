@@ -1,3 +1,4 @@
+import { catalogOptions, organizationCatalog } from "./organization-catalog.js";
 import { isActiveDealer } from "./dealer-history";
 "use strict";
 const departments = (value) => {
@@ -5,7 +6,7 @@ const departments = (value) => {
   return [...new Set((Array.isArray(raw) ? raw : raw ? [raw] : []).filter((v) => typeof v === "string" && v.trim()).map((v) => v.trim().toUpperCase()))];
 };
 const hasDepartment = (identity, department) => departments(identity).includes(department);
-const DEPARTMENTS = ["MKT", "ICE", "CAPEX"];
+const DEPARTMENTS = catalogOptions(undefined, "departments").map(entry => entry.key);
 const RESOURCE_DEPARTMENT = {
   MRD: "MKT",
   "SP&A": "MKT",
@@ -34,7 +35,7 @@ const validMoney = (value) =>
   Number.isSafeInteger(Math.round(value * 100)) &&
   Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
 const hasText = (value) => typeof value === "string" && value.trim().length > 0;
-function identityCheck(identity) {
+function identityCheck(identity, state) {
   if (
     !identity ||
     !["owner", "lead", "management", "admin"].includes(identity.role)
@@ -42,7 +43,7 @@ function identityCheck(identity) {
     fail("身份无效，请选择演示角色。");
   if (
     ["owner", "lead"].includes(identity.role) &&
-    (!departments(identity).length || (!identity.apiMode && departments(identity).some((dep) => !DEPARTMENTS.includes(dep))))
+    (!departments(identity).length || (!identity.apiMode && departments(identity).some((dep) => !organizationCatalog(state.organizationCatalog).departments.some(entry => entry.key === dep))))
   )
     fail("部门身份无效。");
   if (
@@ -55,8 +56,8 @@ function identityCheck(identity) {
   )
     fail("Owner 身份无效。");
 }
-function role(identity, expected) {
-  identityCheck(identity);
+function role(identity, expected, state) {
+  identityCheck(identity, state);
   if (identity.role !== expected) fail("当前角色无权执行此操作。");
 }
 function department(state, dep) {
@@ -239,7 +240,7 @@ function completionErrors(i, data, reasons) {
 function canEdit(state, id, identity) {
   if (identity?.preview?.readOnly) return false;
   try {
-    identityCheck(identity);
+    identityCheck(identity, state);
     const i = initiative(state, id);
     if (i.workflow && !i.workflow.editable) return false;
     return (
@@ -403,6 +404,9 @@ function snapshotInternal(state, dep, versionId) {
 function migrateState(state) {
   if (!state || !Array.isArray(state.initiatives) || !state.departments)
     fail("工作台状态不完整。");
+  for (const { key } of catalogOptions(state.organizationCatalog, "departments")) {
+    state.departments[key] ??= { id: key, status: "collecting", versions: [], comments: [] };
+  }
   // Discard retired local analysis caches without changing allocation snapshots.
   delete state.insights;
   delete state.analysisPrompts;
@@ -497,7 +501,7 @@ function latestPublicationInternal(state, id) {
   return list.length ? clone(list[list.length - 1]) : null;
 }
 function latestPublication(state, id, identity) {
-  identityCheck(identity);
+  identityCheck(identity, state);
   const item = initiative(state, id);
   if (identity.role === "owner" && item.ownerId !== identity.ownerId)
     fail("无权读取其它 Owner 的发布版本。");
@@ -543,7 +547,7 @@ function latestPublishedItemsInternal(state, dep) {
     );
 }
 function latestPublishedItems(state, dep, identity) {
-  identityCheck(identity);
+  identityCheck(identity, state);
   department(state, dep);
   if (identity.role === "admin" || identity.role === "owner")
     fail("当前角色无权读取部门发布明细。");
@@ -552,7 +556,7 @@ function latestPublishedItems(state, dep, identity) {
   return latestPublishedItemsInternal(state, dep);
 }
 function getSnapshot(state, dep, versionId, identity) {
-  identityCheck(identity);
+  identityCheck(identity, state);
   if (["owner", "lead"].includes(identity.role) && !hasDepartment(identity, dep))
     fail("无权读取其它部门的提交明细。");
   const snapshot = snapshotInternal(state, dep, versionId);
@@ -581,7 +585,7 @@ function getSnapshot(state, dep, versionId, identity) {
 // the complete state locally and is not a security boundary against developer tools.
 function selectView(state, identity) {
   migrateState(state);
-  identityCheck(identity);
+  identityCheck(identity, state);
   const result = {
     role: identity.role,
     initiatives: [],
@@ -651,7 +655,7 @@ function selectView(state, identity) {
         : null;
     }
   } else if (identity.role === "management") {
-    DEPARTMENTS.forEach((dep) => {
+    Object.keys(state.departments).forEach((dep) => {
       const published = latestPublishedItemsInternal(state, dep);
       result.departments[dep] = Object.assign(progress(dep), {
         publishedCount: published.length,
@@ -668,14 +672,14 @@ function selectView(state, identity) {
     result.managementReadOnly = true;
   } else {
     result.initiatives = clone(state.initiatives);
-    DEPARTMENTS.forEach((dep) => {
+    Object.keys(state.departments).forEach((dep) => {
       result.departments[dep] = { ...progress(dep), totalInitiativeCount: itemsFor(state, dep).length };
     });
   }
   return result;
 }
 function submit(state, dep, identity, data, note) {
-  role(identity, "lead");
+  role(identity, "lead", state);
   if (!hasDepartment(identity, dep)) fail("负责人只能提交本部门方案。");
   const d = department(state, dep);
   requireUnlocked(state, dep);
@@ -714,11 +718,11 @@ function submit(state, dep, identity, data, note) {
   return clone(version);
 }
 function returnDepartment(state, dep, comment, identity) {
-  role(identity, "management");
+  role(identity, "management", state);
   fail("管理层为只读通览，请线下联系管理员处理。");
 }
 function returnInitiative(state, id, comment, identity) {
-  role(identity, "lead");
+  role(identity, "lead", state);
   const i = initiative(state, id);
   if (!hasDepartment(identity, i.department))
     fail("负责人只能退回本部门 Initiative。");
@@ -737,12 +741,12 @@ function returnInitiative(state, id, comment, identity) {
   return i;
 }
 function finalize(state, identity) {
-  role(identity, "management");
+  role(identity, "management", state);
   fail("管理层为只读通览，请线下联系管理员处理。");
 }
 function setBudget(state, id, amount, identity) {
   migrateState(state);
-  role(identity, "admin");
+  role(identity, "admin", state);
   const i = initiative(state, id);
   requireUnlocked(state, i.department);
   if (!validMoney(amount)) fail("预算须为非负有限金额，最多两位小数。");
@@ -760,7 +764,7 @@ function setBudget(state, id, amount, identity) {
 }
 function getBudgetReasons(state, identity) {
   migrateState(state);
-  identityCheck(identity);
+  identityCheck(identity, state);
   return clone(state.budgetReasons);
 }
 function validateOwnerAssignment(item, ownerId, identity, users = []) {
@@ -780,7 +784,7 @@ function validateOwnerAssignment(item, ownerId, identity, users = []) {
 }
 function setOwner(state, id, ownerId, identity) {
   migrateState(state);
-  role(identity, "admin");
+  role(identity, "admin", state);
   const item = initiative(state, id);
   validateOwnerAssignment(item, ownerId);
   if (item.ownerId === ownerId) return clone(item);
@@ -801,7 +805,7 @@ function setOwner(state, id, ownerId, identity) {
 }
 function setBudgetReasons(state, reasons, identity) {
   migrateState(state);
-  role(identity, "admin");
+  role(identity, "admin", state);
   if (!Array.isArray(reasons) || !reasons.length || reasons.length > 30)
     fail("原因配置须为 1–30 条记录。");
   const seen = new Set();
@@ -850,9 +854,10 @@ function applyAdminConfiguration(
   identity,
   users = [],
   creates = [],
+  previous = null,
 ) {
   migrateState(state);
-  role(identity, "admin");
+  role(identity, "admin", state);
   if (
     !Array.isArray(updates) ||
     !Array.isArray(creates) ||
@@ -898,6 +903,9 @@ function applyAdminConfiguration(
         (key) =>
           ![
             "name",
+            "id",
+            "enabled",
+            "reason",
             "sector",
             "resourceType",
             "department",
@@ -907,14 +915,20 @@ function applyAdminConfiguration(
       )
     )
       fail("新增配置字段无效。");
+    if ((item.id != null && item.id !== previous?.id)
+      || (item.enabled !== undefined && typeof item.enabled !== "boolean")
+      || (item.reason !== undefined && (typeof item.reason !== "string" || item.reason.length > 160)))
+      fail("项目配置字段无效。");
     if (!hasText(item.name) || item.name.trim().length > 255)
       fail("Initiative 名称不能为空且最多 255 个字符。");
     if (!hasText(item.sector) || item.sector.trim().length > 32)
       fail("Sector 不能为空且最多 32 个字符。");
     if (!hasText(item.department) || item.department.length > 32)
       fail("部门不能为空且最多 32 个字符。");
-    if (!["MRD", "SP&A", "ICE Rebate", "Capex"].includes(item.resourceType))
-      fail("资源类型必须为 MRD、SP&A、ICE Rebate 或 Capex。");
+    if (!catalogOptions(state.organizationCatalog, "departments", previous?.department).some(entry => entry.key === item.department))
+      fail("请选择配置中启用的部门。");
+    if (!catalogOptions(state.organizationCatalog, "resources", previous?.resourceType).some(entry => entry.key === item.resourceType))
+      fail("资源类型必须为配置中启用的资源大类。");
     if (!validMoney(item.budget)) fail("预算须为非负有限金额，最多两位小数。");
     const normalized = {
       name: item.name.trim(),
@@ -923,6 +937,8 @@ function applyAdminConfiguration(
       department: item.department,
       budget: item.budget,
       ownerId: item.ownerId,
+      enabled: item.enabled !== false,
+      reason: item.reason || "",
     };
     validateOwnerAssignment(normalized, item.ownerId, identity, users);
     const key = JSON.stringify([
@@ -980,6 +996,7 @@ function applyAdminConfiguration(
       department: item.department,
       ownerId: item.ownerId,
       budget: item.budget,
+      enabled: item.enabled,
       rows: [],
       otherBudgets: [],
       reserve: 0,
@@ -1001,24 +1018,24 @@ function applyAdminConfiguration(
         created.budget +
         "；Owner " +
         created.ownerId +
-        "。",
+        "。" + item.reason,
     );
     applied.push(id);
   });
   return applied;
 }
 function editAdminBudget(state, id, fields, identity, users = []) {
-  role(identity, "admin");
+  role(identity, "admin", state);
   const current = initiative(state, id);
   const candidate = clone(state);
   candidate.initiatives = candidate.initiatives.filter((item) => item.id !== id);
-  applyAdminConfiguration(candidate, [], identity, users, [fields]);
+  applyAdminConfiguration(candidate, [], identity, users, [fields], current);
   Object.assign(current, fields);
   changed(current);
   audit(state, identity, "edit_admin_budget", id, "编辑全部配置；保留分配，需重新同步。");
 }
 function deleteAdminBudget(state, id, identity) {
-  role(identity, "admin");
+  role(identity, "admin", state);
   const current = initiative(state, id);
   state.initiatives = state.initiatives.filter((item) => item.id !== id);
   delete state.publications[id];
@@ -1035,7 +1052,7 @@ function createState(data, scenario) {
   scenario = scenario || "working";
   if (!["working", "submitted", "unallocated"].includes(scenario))
     fail("演示场景不存在。");
-  const counters = { MKT: 0, ICE: 0, CAPEX: 0 };
+  const counters = Object.fromEntries(DEPARTMENTS.map(key => [key, 0]));
   const stamp = now();
   const state = {
     schemaVersion: 2,
