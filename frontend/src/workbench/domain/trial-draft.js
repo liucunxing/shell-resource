@@ -18,7 +18,7 @@ export function trialAllocationFingerprint(initiative) {
 
 export function restoredTrial(initiative) {
   const trial = initiative?.editorState?.trial;
-  if (!trial || !["vol", "c3", "investment"].includes(trial.metric) ||
+  if (!trial || !["vol", "c3", "investment", "equal"].includes(trial.metric) ||
       !["2025", "2026Ytd"].includes(trial.period) || !Array.isArray(trial.baselineRows) ||
       trial.allocationFingerprint !== trialAllocationFingerprint(initiative)) return null;
   const baselineRows = normalizeRows(trial.baselineRows);
