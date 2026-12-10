@@ -188,6 +188,9 @@ export const importAdminUsers = (value) => request("/admin/users/import", {
 export const importVersionInitiatives = (versionId, value) => request(`/planning-versions/${encodeURIComponent(versionId)}/initiatives/import`, {
   method: "POST", body: JSON.stringify(value),
 });
+export const removeUserProjects = (id, value) => request(`/admin/users/${encodeURIComponent(id)}/project-removal`, {
+  method: "POST", body: JSON.stringify(value),
+});
 export const createAdminUser = (value) => request("/admin/users", {
   method: "POST", body: JSON.stringify(value),
 });

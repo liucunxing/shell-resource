@@ -875,6 +875,19 @@ class PlanningService:
         # Publishing/stopping a version remains an explicit administrator operation.
         version.revision += 1
 
+    async def remove_project(
+        self, version: PlanningVersionDO, budget: BudgetDO, reason: str,
+    ) -> None:
+        budget.deleted_at = utc_now()
+        budget.enabled = False
+        budget.revision += 1
+        await self.session.flush()
+        await self.invalidate_project_confirmations(version, budget, "")
+        self.repository.add_log(
+            budget.id, "VERSION_INITIATIVE_REMOVE", self.user.email,
+            {"versionId": version.id, "name": budget.initiative_name}, None, reason,
+        )
+
     async def import_initiatives(
         self, version_id: str, payload: VersionInitiativesImportDTO,
     ) -> dict:
@@ -897,14 +910,7 @@ class PlanningService:
                 budget = await self.session.get(BudgetDO, budget_id)
                 if budget is None or budget.planning_version_id != version_id or budget.deleted_at:
                     raise HTTPException(404, "待移除项目不存在于当前版本")
-                budget.deleted_at = utc_now()
-                budget.enabled = False
-                budget.revision += 1
-                await self.session.flush()
-                await self.invalidate_project_confirmations(version, budget, "")
-                self.repository.add_log(budget.id, "VERSION_INITIATIVE_REMOVE", self.user.email,
-                                        {"versionId": version_id, "name": budget.initiative_name},
-                                        None, "模板缺失行经管理员确认移除")
+                await self.remove_project(version, budget, "管理员确认移除项目")
             results = []
             for index, item in enumerate(payload.items, 2):
                 command = VersionInitiativeDTO(**{

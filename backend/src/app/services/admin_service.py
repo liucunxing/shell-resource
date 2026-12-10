@@ -3,7 +3,7 @@ import json
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,7 @@ from app.core.resource_access import (
 from app.dependencies.workbench_user import WorkbenchUser
 from app.models.do.base import BaseDO
 from app.models.do.budget import BudgetDO
+from app.models.do.planning import PlanningVersionDO
 from app.models.do.workspace import (
     UserPermissionDO,
     WorkspaceConfigDO,
@@ -32,6 +33,7 @@ from app.schemas.dto.workbench import (
     AdminBudgetsUpdateDTO,
     AdminConfigDTO,
     AdminUserDTO,
+    AdminUserProjectRemovalDTO,
     AdminUsersImportDTO,
     AdminUserUpdateDTO,
 )
@@ -152,8 +154,13 @@ class AdminService(WorkspaceService):
         payload: AdminUserDTO, assigned: set[tuple[str, str]], *, row: int | None = None,
     ) -> None:
         prefix = f"第 {row} 行，" if row is not None else ""
-        if not {department for department, _ in assigned}.issubset(payload.department):
-            raise HTTPException(409, f"{prefix}不能移除仍有项目的部门")
+        missing_departments = sorted(
+            {department for department, _ in assigned} - set(payload.department)
+        )
+        if missing_departments:
+            raise HTTPException(
+                409, f"{prefix}不能移除仍有项目的部门（{'、'.join(missing_departments)}）",
+            )
         if payload.role == "lead":
             missing_sectors = sorted({sector for _, sector in assigned}.difference(payload.sector))
             if missing_sectors:
@@ -262,6 +269,98 @@ class AdminService(WorkspaceService):
             await self.session.rollback()
             raise
         return self._user_record(user)
+
+    async def remove_user_projects(
+        self, user_id: int, payload: AdminUserProjectRemovalDTO,
+    ) -> dict:
+        self._admin()
+        try:
+            await self._locked_config()
+            user = await self.admin_repository.locked_user(user_id)
+            if user is None:
+                raise HTTPException(404, "人员不存在")
+            if not set(payload.departments).issubset(departments(user.department)):
+                raise HTTPException(409, "人员授权部门已变化，请刷新后重试")
+            budgets = list(await self.session.scalars(
+                select(BudgetDO).where(
+                    func.lower(func.trim(BudgetDO.owner_email)) == user.email.strip().lower(),
+                    BudgetDO.department.in_(payload.departments),
+                    BudgetDO.planning_version_id.is_not(None),
+                    BudgetDO.deleted_at.is_(None),
+                ).order_by(BudgetDO.id)
+            ))
+            owned = [budget for budget in budgets if
+                     (budget.owner_email or "").strip().lower() == user.email.strip().lower()]
+            sources = [budget for budget in owned if budget.id in payload.project_ids
+                       and budget.planning_version_id == payload.version_id]
+            if len(sources) != len(payload.project_ids):
+                raise HTTPException(409, "项目负责人、部门或版本已变化，请刷新后重试")
+            if payload.scope == "all":
+                if any(not budget.initiative_key for budget in sources):
+                    raise HTTPException(409, "部分项目缺少跨版本标识，请仅移除当前版本")
+                keys = {(budget.initiative_key, budget.department) for budget in sources}
+                targets = [budget for budget in owned
+                           if (budget.initiative_key, budget.department) in keys]
+            else:
+                targets = sources
+            version_ids = sorted({budget.planning_version_id for budget in targets
+                                  if budget.planning_version_id})
+            versions = list(await self.session.scalars(
+                select(PlanningVersionDO).where(PlanningVersionDO.id.in_(version_ids))
+                .order_by(PlanningVersionDO.id).with_for_update().execution_options(populate_existing=True)
+            ))
+            by_id = {version.id: version for version in versions}
+            if len(by_id) != len(version_ids):
+                raise HTTPException(409, "部分历史版本不可用，无法安全执行跨版本移除")
+            version = by_id[payload.version_id]
+            PlanningService.check_revision(version, payload.expected_revision)
+            planning = PlanningService(self.session, self.user)
+            _, _, histories = await self.repository.projection_rows(
+                [budget.id for budget in targets], include_drafts=False,
+            )
+            workflow_by_id: dict[int, dict] = {}
+            for version_id in version_ids:
+                group = [budget for budget in targets if budget.planning_version_id == version_id]
+                workflow_by_id.update(await planning.workflows(group, by_id[version_id], histories))
+
+            def status(budget: BudgetDO) -> str:
+                workflow = workflow_by_id[budget.id]
+                if workflow["confirmed"]:
+                    return "已确认"
+                if workflow["submitted"]:
+                    return "已提交 · 待确认"
+                if workflow["requiresResubmission"]:
+                    return "待重新提交"
+                return "已保存" if workflow["hasSavedDraft"] else "未开始"
+
+            data = [{"id": budget.id, "name": budget.initiative_name,
+                     "department": budget.department, "sector": budget.sector,
+                     "versionId": budget.planning_version_id,
+                     "versionName": by_id[budget.planning_version_id].name,
+                     "versionRemoved": by_id[budget.planning_version_id].deleted_at is not None,
+                     "enabled": budget.enabled, "status": status(budget),
+                     "revision": budget.revision,
+                     "versionRevision": by_id[budget.planning_version_id].revision}
+                    for budget in targets if budget.planning_version_id is not None]
+            snapshot = hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False,
+                                                  separators=(",", ":")).encode()).hexdigest()
+            if not payload.preview and payload.snapshot != snapshot:
+                raise HTTPException(409, "项目或版本已变化，请重新预览")
+            if not payload.preview:
+                for budget in targets:
+                    assert budget.planning_version_id is not None
+                    await planning.remove_project(
+                        by_id[budget.planning_version_id], budget, "人员授权中确认移除项目",
+                    )
+                result_version = {"id": version.id, "revision": version.revision}
+                await self.session.commit()
+            else:
+                result_version = {"id": version.id, "revision": version.revision}
+                await self.session.rollback()
+            return {"items": data, "snapshot": snapshot, "version": result_version}
+        except Exception:
+            await self.session.rollback()
+            raise
 
     async def update_user(self, user_id: int, payload: AdminUserUpdateDTO) -> dict:
         self._admin()

@@ -3,12 +3,17 @@ from dataclasses import replace
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from app.models.do.budget import BudgetDO
 from app.models.do.planning import PlanningVersionDO
 from app.models.do.workspace import UserPermissionDO
 from app.schemas.dto.planning import VersionInitiativesImportDTO
-from app.schemas.dto.workbench import AdminConfigDTO, AdminUsersImportDTO
+from app.schemas.dto.workbench import (
+    AdminConfigDTO,
+    AdminUserProjectRemovalDTO,
+    AdminUsersImportDTO,
+)
 from app.services.admin_service import AdminService
 from test_planning_workflow import act, prepare, submit, user
 from test_workspace import _session, _workspace_service
@@ -244,4 +249,69 @@ async def test_import_removal_preserves_submissions_and_rolls_back_as_a_batch():
     assert (await service.state(ids[0])).publication_id == publication_id
     assert (await service.state(ids[1])).confirmed_publication_id is None
     assert await service.repository.publications_for(ids[0])
+    await session.close()
+
+
+@pytest.mark.asyncio
+async def test_user_project_removal_previews_and_preserves_other_owners():
+    session, planning, budgets = await prepare()
+    budget = budgets[0]
+    user_record = await session.scalar(
+        select(UserPermissionDO).where(UserPermissionDO.email == budget.owner_email)
+    )
+    other = PlanningVersionDO(id="202702", name="第二版", planning_year=2027,
+                              published=True, open=False, revision=0,
+                              created_by="admin@example.com")
+    session.add(other)
+    copy = BudgetDO(planning_version_id="202702", initiative_key=budget.initiative_key,
+                    planning_year=2027, sector=budget.sector, department=budget.department,
+                    resource_type=budget.resource_type, initiative_name=budget.initiative_name,
+                    owner_email=budget.owner_email, plan_budget_amount=budget.plan_budget_amount,
+                    allocate_budget_amount=0, enabled=False, revision=0, status=0,
+                    input_source="TEST")
+    session.add(copy)
+    third = PlanningVersionDO(id="202703", name="第三版", planning_year=2027,
+                              published=True, open=False, revision=0,
+                              created_by="admin@example.com")
+    changed_owner = BudgetDO(planning_version_id="202703", initiative_key=budget.initiative_key,
+                             planning_year=2027, sector=budget.sector, department=budget.department,
+                             resource_type=budget.resource_type,
+                             initiative_name=budget.initiative_name,
+                             owner_email="someone-else@example.com", plan_budget_amount=100,
+                             allocate_budget_amount=0, enabled=True, revision=0, status=0,
+                             input_source="TEST")
+    session.add_all([third, changed_owner])
+    await session.commit()
+    owner_id, source_id, copy_id, other_id = user_record.id, budget.id, copy.id, changed_owner.id
+    revision = (await session.get(PlanningVersionDO, "202701")).revision
+    admin = AdminService(session, planning.user)
+    data = dict(version_id="202701", expected_revision=revision, project_ids=[source_id],
+                departments=[budget.department], scope="all")
+    with pytest.raises(HTTPException) as denied:
+        await AdminService(session, user("owner@example.com")).remove_user_projects(
+            owner_id, AdminUserProjectRemovalDTO(**data),
+        )
+    assert denied.value.status_code == 403
+    current = await admin.remove_user_projects(owner_id, AdminUserProjectRemovalDTO(
+        **{**data, "scope": "current"},
+    ))
+    assert [item["id"] for item in current["items"]] == [source_id]
+    preview = await admin.remove_user_projects(owner_id, AdminUserProjectRemovalDTO(**data))
+    assert {item["id"] for item in preview["items"]} == {source_id, copy_id}
+    assert (await session.get(BudgetDO, source_id)).deleted_at is None
+    second_version = await session.get(PlanningVersionDO, "202702")
+    second_version.revision += 1
+    await session.commit()
+    with pytest.raises(HTTPException) as error:
+        await admin.remove_user_projects(owner_id, AdminUserProjectRemovalDTO(
+            **data, preview=False, snapshot=preview["snapshot"],
+        ))
+    assert error.value.status_code == 409
+    preview = await admin.remove_user_projects(owner_id, AdminUserProjectRemovalDTO(**data))
+    await admin.remove_user_projects(owner_id, AdminUserProjectRemovalDTO(
+        **data, preview=False, snapshot=preview["snapshot"],
+    ))
+    assert (await session.get(BudgetDO, source_id)).deleted_at is not None
+    assert (await session.get(BudgetDO, copy_id)).deleted_at is not None
+    assert (await session.get(BudgetDO, other_id)).deleted_at is None
     await session.close()
