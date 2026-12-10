@@ -788,7 +788,10 @@ export function WorkbenchProvider({ children }) {
         delete value.id;
         if (action === "create") await api.createVersionInitiative(version.id, value);
         else if (action === "edit") await api.updateVersionInitiative(version.id, item.id, value);
-        else throw Error("规划版本内请停用项目以保留历史。");
+        else if (action === "delete") await api.importVersionInitiatives(version.id, {
+          expected_revision: version.revision, deleted_ids: [Number(item.id)], items: [], preview: false,
+        });
+        else throw Error("项目操作无效");
       }
       else if (action === "create") await api.createBudget(payload);
       else if (action === "edit") await api.editBudget(item.id, { ...payload, expected_revision: item.revision });
