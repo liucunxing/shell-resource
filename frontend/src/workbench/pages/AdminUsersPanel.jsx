@@ -416,15 +416,15 @@ export function AdminUsersPanel() {
     }
   }
 
-  function chooseRemoval(items) {
-    setRemoveScope("current");
+  function chooseRemoval(items, scope = "current") {
+    setRemoveScope(scope);
     setRemoveImpact(null);
     setRemoveError("");
     setRemoveConfirm(items);
   }
 
   async function removeProjects(items) {
-    if (!dialog?.version || saving || !items.length) return;
+    if (!dialog?.version || saving || (!items.length && removeScope !== "department_all")) return;
     if (state.planningVersion?.id !== dialog.version.id) {
       setRemoveError("当前规划版本已变化，请关闭后重新打开人员编辑。");
       return;
@@ -1087,12 +1087,12 @@ export function AdminUsersPanel() {
             >
               <AlertDescription>
                 {formError}
-                {scopeConflict && dialog.version && (blockedProjects.length ? (
+                {scopeConflict && dialog.version && (
                   <> <Button variant="link" type="button" className="p-0 h-auto underline"
                     disabled={saving} onClick={() => { setRemoveError(""); setQuickOpen(true); }}>
                     快捷移除入口
                   </Button></>
-                ) : <span> 当前版本没有符合条件的项目，其他版本可能仍有项目；请切换版本处理。</span>)}
+                )}
               </AlertDescription>
             </Alert>
           )}
@@ -1104,8 +1104,10 @@ export function AdminUsersPanel() {
           <p>仅显示当前版本中，该人员在待移除部门下负责的项目，包含已停用项目。移除后保留历史记录。</p>
           {removeError && <Alert variant="destructive" role="alert"><AlertDescription>{removeError}</AlertDescription></Alert>}
           <div className="flex justify-end">
-            <Button variant="destructive" type="button" disabled={saving || !blockedProjects.length}
+            <Button variant="outline" type="button" disabled={saving || !blockedProjects.length}
               onClick={() => chooseRemoval(blockedProjects)}>一键移除</Button>
+            <Button variant="destructive" type="button" disabled={saving}
+              onClick={() => chooseRemoval(blockedProjects, "department_all")}>预览所有版本项目</Button>
           </div>
           <Table aria-label="待移除部门的项目"><TableHeader><TableRow>
             {["Initiative", "部门", "Sector", "状态", "操作"].map(label => <TableHead key={label}>{label}</TableHead>)}
@@ -1116,7 +1118,7 @@ export function AdminUsersPanel() {
               <TableCell><Button type="button" variant="outline" size="sm" disabled={saving}
                 aria-label={`移除 ${item.name}`} onClick={() => chooseRemoval([item])}>移除</Button></TableCell>
             </TableRow>)}
-            {!blockedProjects.length && <TableRow><TableCell colSpan={5}>当前版本中没有待移除的项目。其他版本的项目仍需分别处理。</TableCell></TableRow>}
+            {!blockedProjects.length && <TableRow><TableCell colSpan={5}>当前版本没有项目，可预览所有版本中的项目。</TableCell></TableRow>}
           </TableBody></Table>
         </WorkflowDialog>
       )}
@@ -1129,10 +1131,10 @@ export function AdminUsersPanel() {
           <p>已选择 {wholeMetric(removeConfirm.length)} 个当前版本项目。请选择移除范围：</p>
           <NativeSelect aria-label="移除版本范围" value={removeScope} disabled={saving}
             onChange={event => { setRemoveScope(event.target.value); setRemoveImpact(null); }}>
-            <NativeSelectOption value="current">仅当前版本</NativeSelectOption>
-            <NativeSelectOption value="all">所有版本的同一项目</NativeSelectOption>
+            <NativeSelectOption value="current" disabled={!removeConfirm.length}>仅当前版本所选项目</NativeSelectOption>
+            <NativeSelectOption value="department_all">所有版本中此人员待移除部门的全部项目</NativeSelectOption>
           </NativeSelect>
-          <p>跨版本按项目标识匹配，仅包含此人员在同一部门负责的项目；原有分配与历史保留。</p>
+          <p>所有版本范围包括此人员在待移除部门下负责的全部项目；原有分配与历史保留。</p>
           {removeError && <Alert variant="destructive" role="alert"><AlertDescription>{removeError}</AlertDescription></Alert>}
           {removeImpact && <>
             <p>将移除以下 {wholeMetric(removeImpact.items.length)} 条版本项目，受影响部门可能需要重新确认：</p>

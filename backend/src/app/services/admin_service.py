@@ -291,6 +291,9 @@ class AdminService(WorkspaceService):
                     BudgetDO.department.in_(payload.departments),
                     BudgetDO.planning_version_id.is_not(None),
                     BudgetDO.deleted_at.is_(None),
+                    BudgetDO.planning_version_id.in_(
+                        select(PlanningVersionDO.id).where(PlanningVersionDO.deleted_at.is_(None))
+                    ),
                 ).order_by(BudgetDO.id)
             ))
             owned = [budget for budget in budgets if
@@ -299,7 +302,9 @@ class AdminService(WorkspaceService):
                        and budget.planning_version_id == payload.version_id]
             if len(sources) != len(payload.project_ids):
                 raise HTTPException(409, "项目负责人、部门或版本已变化，请刷新后重试")
-            if payload.scope == "all":
+            if payload.scope == "department_all":
+                targets = owned
+            elif payload.scope == "all":
                 if any(not budget.initiative_key for budget in sources):
                     raise HTTPException(409, "部分项目缺少跨版本标识，请仅移除当前版本")
                 keys = {(budget.initiative_key, budget.department) for budget in sources}
@@ -307,8 +312,9 @@ class AdminService(WorkspaceService):
                            if (budget.initiative_key, budget.department) in keys]
             else:
                 targets = sources
-            version_ids = sorted({budget.planning_version_id for budget in targets
-                                  if budget.planning_version_id})
+            version_ids = sorted({payload.version_id} | {
+                budget.planning_version_id for budget in targets if budget.planning_version_id
+            })
             versions = list(await self.session.scalars(
                 select(PlanningVersionDO).where(PlanningVersionDO.id.in_(version_ids))
                 .order_by(PlanningVersionDO.id).with_for_update().execution_options(populate_existing=True)

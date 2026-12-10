@@ -13,13 +13,15 @@ class AdminUserProjectRemovalDTO(BaseModel):
     version_id: str = Field(min_length=1, max_length=32)
     expected_revision: int = Field(ge=0)
     departments: list[str] = Field(min_length=1, max_length=100)
-    project_ids: list[int] = Field(min_length=1, max_length=5000)
-    scope: Literal["current", "all"]
+    project_ids: list[int] = Field(max_length=5000)
+    scope: Literal["current", "all", "department_all"]
     preview: bool = True
     snapshot: str | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def validate_selection(self) -> "AdminUserProjectRemovalDTO":
+        if self.scope != "department_all" and not self.project_ids:
+            raise ValueError("请选择当前版本项目")
         if (len(set(self.project_ids)) != len(self.project_ids)
                 or any(i <= 0 for i in self.project_ids)):
             raise ValueError("项目标识无效或重复")
