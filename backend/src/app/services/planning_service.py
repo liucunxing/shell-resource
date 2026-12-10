@@ -8,7 +8,7 @@ from typing import cast
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import Table, func, insert, select, update
+from sqlalchemy import Table, and_, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timestamps import iso_timestamp
@@ -888,6 +888,42 @@ class PlanningService:
             budget.id, "VERSION_INITIATIVE_REMOVE", self.user.email,
             {"versionId": version.id, "name": budget.initiative_name}, None, reason,
         )
+
+    async def remove_projects(
+        self, versions: dict[str, PlanningVersionDO], budgets: list[BudgetDO], reason: str,
+    ) -> None:
+        if not budgets:
+            return
+        scopes = {(b.planning_version_id, b.sector, b.department) for b in budgets}
+        for budget in budgets:
+            budget.deleted_at = utc_now()
+            budget.enabled = False
+            budget.revision += 1
+        await self.session.flush()
+        predicates = [and_(BudgetDO.planning_version_id == version_id,
+                           BudgetDO.sector == sector, BudgetDO.department == department)
+                      for version_id, sector, department in scopes]
+        remaining = list(await self.session.scalars(
+            select(BudgetDO).where(BudgetDO.enabled.is_(True), or_(*predicates))
+        ))
+        states = await self.states_for(budgets + remaining, create_missing=True)
+        for state in states.values():
+            state.owner_edit_locked = False
+            state.confirmed_publication_id = None
+            state.confirmed_by = None
+            state.confirmed_at = None
+        for budget in budgets:
+            state = states[budget.id]
+            if state.publication_id:
+                state.requires_resubmission = True
+                state.return_reason = ""
+            assert budget.planning_version_id is not None
+            version = versions[budget.planning_version_id]
+            version.revision += 1
+            self.repository.add_log(
+                budget.id, "VERSION_INITIATIVE_REMOVE", self.user.email,
+                {"versionId": version.id, "name": budget.initiative_name}, None, reason,
+            )
 
     async def import_initiatives(
         self, version_id: str, payload: VersionInitiativesImportDTO,

@@ -255,6 +255,33 @@ async def test_import_removal_preserves_submissions_and_rolls_back_as_a_batch():
 
 
 @pytest.mark.asyncio
+async def test_bulk_user_project_removal_preserves_submissions_and_unlocks_scope():
+    session, planning, budgets = await prepare()
+    try:
+        for budget in budgets:
+            await submit(session, budget)
+        await act(session, "confirm")
+        version = await session.get(PlanningVersionDO, "202701")
+        revision = version.revision
+        removed_id, kept_id = budgets[0].id, budgets[1].id
+        publication_id = (await planning.state(removed_id)).publication_id
+        await planning.remove_projects({version.id: version}, [budgets[0]], "测试移除")
+        await session.commit()
+        removed = await session.get(BudgetDO, removed_id)
+        removed_state = await planning.state(removed_id)
+        kept_state = await planning.state(kept_id)
+        assert removed.deleted_at is not None and not removed.enabled
+        assert removed_state.publication_id == publication_id
+        assert removed_state.requires_resubmission
+        assert removed_state.confirmed_publication_id is None
+        assert kept_state.confirmed_publication_id is None
+        assert await planning.repository.publications_for(removed_id)
+        assert version.revision == revision + 1
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
 async def test_user_project_removal_previews_and_preserves_other_owners():
     session, planning, budgets = await prepare()
     budget = budgets[0]

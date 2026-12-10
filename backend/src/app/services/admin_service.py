@@ -328,10 +328,16 @@ class AdminService(WorkspaceService):
             _, _, histories = await self.repository.projection_rows(
                 [budget.id for budget in targets], include_drafts=False,
             )
-            workflow_by_id: dict[int, dict] = {}
-            for version_id in version_ids:
-                group = [budget for budget in targets if budget.planning_version_id == version_id]
-                workflow_by_id.update(await planning.workflows(group, by_id[version_id], histories))
+            states = await planning.states_for(targets)
+            saves = await self.repository.latest_draft_save_revisions([b.id for b in targets])
+            publications = {item.id: item for history in histories.values() for item in history}
+            workflow_by_id = {
+                b.id: planning._workflow_projection(
+                    b, by_id[b.planning_version_id], states.get(b.id),
+                    publications.get(states[b.id].publication_id or 0) if b.id in states else None,
+                    saves.get(b.id),
+                ) for b in targets if b.planning_version_id is not None
+            }
 
             def status(budget: BudgetDO) -> str:
                 workflow = workflow_by_id[budget.id]
@@ -357,11 +363,7 @@ class AdminService(WorkspaceService):
             if not payload.preview and payload.snapshot != snapshot:
                 raise HTTPException(409, "项目或版本已变化，请重新预览")
             if not payload.preview:
-                for budget in targets:
-                    assert budget.planning_version_id is not None
-                    await planning.remove_project(
-                        by_id[budget.planning_version_id], budget, "人员授权中确认移除项目",
-                    )
+                await planning.remove_projects(by_id, targets, "人员授权中确认移除项目")
                 result_version = {"id": version.id, "revision": version.revision}
                 await self.session.commit()
             else:
