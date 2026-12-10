@@ -2,6 +2,8 @@ import { catalogOptions, catalogLabel, organizationCatalog } from "../domain/org
 import { AdminImportPanel } from "./AdminImportPanel";
 import { wholeMetric } from "../domain/metric-precision";
 import { UserInitiativePicker } from "./UserInitiativePicker";
+import { WorkflowDialog } from "./WorkflowDialog";
+import { initiativeDeleteStatus } from "../domain/initiative-status.js";
 import {
   Dialog,
   DialogContent,
@@ -214,8 +216,17 @@ export function AdminUsersPanel() {
   const [dialog, setDialog] = useState(null);
   const [form, setForm] = useState(EMPTY_USER);
   const [formError, setFormError] = useState("");
+  const [scopeConflict, setScopeConflict] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [removeConfirm, setRemoveConfirm] = useState(null);
+  const [removeError, setRemoveError] = useState("");
+  const [removeScope, setRemoveScope] = useState("current");
+  const [removeImpact, setRemoveImpact] = useState(null);
   const [saving, setSaving] = useState(false);
   const sectorLocked = Boolean(dialog?.user?.has_initiatives && form.role !== "lead");
+  const removedDepartments = E.departments(dialog?.user).filter(dep => !form.department.includes(dep));
+  const blockedProjects = dialog?.user ? initiativesForUser(dialog.user, dialog.items || [])
+    .filter(item => removedDepartments.includes(item.department)) : [];
   const ownerAllowedSectors = ownerSectorOptions(
     form.department,
     result.lead_sectors_by_department,
@@ -248,10 +259,13 @@ export function AdminUsersPanel() {
     if (!saving) {
       setDialog(null);
       setFormError("");
+      setScopeConflict(false);
+      setQuickOpen(false);
     }
   };
   const open = (kind, user = null) => {
     setFormError("");
+    setScopeConflict(false);
     if (kind === "edit" || kind === "create")
       opener.current = globalThis.document?.activeElement;
     if (user?.has_initiatives && kind === "delete") {
@@ -332,6 +346,7 @@ export function AdminUsersPanel() {
     }
     setSaving(true);
     setFormError("");
+    setScopeConflict(false);
     try {
       if (dialog.kind === "delete") {
         await api.deleteAdminUser(dialog.user.id);
@@ -388,8 +403,66 @@ export function AdminUsersPanel() {
       ) {
         setDialog({ kind: "blocked", user: dialog.user });
       } else {
-        setFormError(error.message || "操作失败，请重试。");
+        const blockedDepartment = dialog.kind === "edit" && error.status === 409 &&
+          error.message?.includes("不能移除仍有项目的部门") && removedDepartments.length > 0;
+        setScopeConflict(Boolean(blockedDepartment));
+        const namedDepartments = error.message?.match(/部门（([^）]+)）/)?.[1]?.split("、") || removedDepartments;
+        setFormError(blockedDepartment
+          ? `不能移除 ${namedDepartments.map(departmentName).join("、")}，请先移除这些部门下的项目。`
+          : error.message || "操作失败，请重试。");
       }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function chooseRemoval(items) {
+    setRemoveScope("current");
+    setRemoveImpact(null);
+    setRemoveError("");
+    setRemoveConfirm(items);
+  }
+
+  async function removeProjects(items) {
+    if (!dialog?.version || saving || !items.length) return;
+    if (state.planningVersion?.id !== dialog.version.id) {
+      setRemoveError("当前规划版本已变化，请关闭后重新打开人员编辑。");
+      return;
+    }
+    const ids = items.map(item => Number(item.id));
+    if (ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+      setRemoveError("项目标识无效，请刷新后重试。");
+      return;
+    }
+    setSaving(true);
+    setRemoveError("");
+    try {
+      const response = await api.removeUserProjects(dialog.user.id, {
+        version_id: dialog.version.id, expected_revision: dialog.version.revision,
+        project_ids: ids, departments: removedDepartments, scope: removeScope,
+        preview: !removeImpact, ...(removeImpact ? { snapshot: removeImpact.snapshot } : {}),
+      });
+      if (!removeImpact) {
+        setRemoveImpact(response);
+        return;
+      }
+      const removed = new Set(response.items.map(item => String(item.id)));
+      setDialog(old => ({ ...old, version: { ...old.version, ...response.version },
+        items: old.items.filter(item => !removed.has(String(item.id))),
+        owned: new Set([...old.owned].filter(id => !removed.has(String(id)))),
+      }));
+      setTransfers(old => Object.fromEntries(Object.entries(old).filter(([id]) => !removed.has(String(id)))));
+      setRemoveConfirm(null);
+      setRemoveImpact(null);
+      const refreshed = await refresh({ preservePage: true });
+      if (!refreshed) setRemoveError("项目已移除，但页面刷新失败；请重新加载后继续。");
+      else {
+        setRevision(value => value + 1);
+        notify(`已移除 ${wholeMetric(response.items.length)} 个版本项目。`);
+      }
+    } catch (failure) {
+      setRemoveError(failure.message || "移除失败，请刷新后重试。");
+      setRemoveImpact(null);
     } finally {
       setSaving(false);
     }
@@ -812,6 +885,8 @@ export function AdminUsersPanel() {
                             className="sector-choice"
                             aria-pressed={form.department.includes(value)}
                             onClick={() => {
+                              setScopeConflict(false);
+                              setFormError("");
                               const department = form.department.includes(value)
                                 ? form.department.filter((dep) => dep !== value)
                                 : [...form.department, value];
@@ -1010,10 +1085,66 @@ export function AdminUsersPanel() {
               className="note-box error"
               role="alert"
             >
-              <AlertDescription>{formError}</AlertDescription>
+              <AlertDescription>
+                {formError}
+                {scopeConflict && dialog.version && (blockedProjects.length ? (
+                  <> <Button variant="link" type="button" className="p-0 h-auto underline"
+                    disabled={saving} onClick={() => { setRemoveError(""); setQuickOpen(true); }}>
+                    快捷移除入口
+                  </Button></>
+                ) : <span> 当前版本没有符合条件的项目，其他版本可能仍有项目；请切换版本处理。</span>)}
+              </AlertDescription>
             </Alert>
           )}
         </UserDialog>
+      )}
+      {quickOpen && dialog?.version && (
+        <WorkflowDialog wide title={`快捷移除项目 · ${dialog.version.id}`} busy={saving}
+          onClose={() => { setQuickOpen(false); setRemoveError(""); }}>
+          <p>仅显示当前版本中，该人员在待移除部门下负责的项目，包含已停用项目。移除后保留历史记录。</p>
+          {removeError && <Alert variant="destructive" role="alert"><AlertDescription>{removeError}</AlertDescription></Alert>}
+          <div className="flex justify-end">
+            <Button variant="destructive" type="button" disabled={saving || !blockedProjects.length}
+              onClick={() => chooseRemoval(blockedProjects)}>一键移除</Button>
+          </div>
+          <Table aria-label="待移除部门的项目"><TableHeader><TableRow>
+            {["Initiative", "部门", "Sector", "状态", "操作"].map(label => <TableHead key={label}>{label}</TableHead>)}
+          </TableRow></TableHeader><TableBody>
+            {blockedProjects.map(item => <TableRow key={item.id}>
+              <TableCell>{item.name}</TableCell><TableCell>{departmentName(item.department)}</TableCell>
+              <TableCell>{item.sector}</TableCell><TableCell>{initiativeDeleteStatus(item)}{item.enabled === false ? "（已停用）" : ""}</TableCell>
+              <TableCell><Button type="button" variant="outline" size="sm" disabled={saving}
+                aria-label={`移除 ${item.name}`} onClick={() => chooseRemoval([item])}>移除</Button></TableCell>
+            </TableRow>)}
+            {!blockedProjects.length && <TableRow><TableCell colSpan={5}>当前版本中没有待移除的项目。其他版本的项目仍需分别处理。</TableCell></TableRow>}
+          </TableBody></Table>
+        </WorkflowDialog>
+      )}
+      {removeConfirm && (
+        <WorkflowDialog wide title="确认移除项目" busy={saving}
+          onClose={() => { setRemoveConfirm(null); setRemoveImpact(null); setRemoveError(""); }}
+          onConfirm={() => removeProjects(removeConfirm)}
+          confirmLabel={removeImpact ? "确认移除" : "预览影响范围"}
+          confirmVariant={removeImpact ? "destructive" : "default"}>
+          <p>已选择 {wholeMetric(removeConfirm.length)} 个当前版本项目。请选择移除范围：</p>
+          <NativeSelect aria-label="移除版本范围" value={removeScope} disabled={saving}
+            onChange={event => { setRemoveScope(event.target.value); setRemoveImpact(null); }}>
+            <NativeSelectOption value="current">仅当前版本</NativeSelectOption>
+            <NativeSelectOption value="all">所有版本的同一项目</NativeSelectOption>
+          </NativeSelect>
+          <p>跨版本按项目标识匹配，仅包含此人员在同一部门负责的项目；原有分配与历史保留。</p>
+          {removeError && <Alert variant="destructive" role="alert"><AlertDescription>{removeError}</AlertDescription></Alert>}
+          {removeImpact && <>
+            <p>将移除以下 {wholeMetric(removeImpact.items.length)} 条版本项目，受影响部门可能需要重新确认：</p>
+            <Table aria-label="受影响版本项目"><TableHeader><TableRow>
+              {["版本", "Initiative", "部门", "状态"].map(label => <TableHead key={label}>{label}</TableHead>)}
+            </TableRow></TableHeader><TableBody>{removeImpact.items.map(item => <TableRow key={item.id}>
+              <TableCell>{item.versionId} · {item.versionName}{item.versionRemoved ? "（已移除版本）" : ""}</TableCell>
+              <TableCell>{item.name}</TableCell><TableCell>{departmentName(item.department)}</TableCell>
+              <TableCell>{item.status}{item.enabled ? "" : "（已停用）"}</TableCell>
+            </TableRow>)}</TableBody></Table>
+          </>}
+        </WorkflowDialog>
       )}
     </>
   );
