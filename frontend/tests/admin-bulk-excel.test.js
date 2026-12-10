@@ -192,3 +192,17 @@ it("requires management Sector grants and leaves departments empty", () => {
   const department = [...user]; department[3] = "MKT";
   expect(parseAdminRows("users", [{ rowNumber: 2, cells: department }]).errors[0].message).toContain("部门");
 });
+
+
+it("identifies missing rows while preserving unchanged rows", async () => {
+  const other = { ...initiative, id: "6", name: "缺失项目" };
+  const context = { initiatives: [initiative, other], versionId: "202701" };
+  const bytes = await exportWorkbook("initiatives", context);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(bytes);
+  book.getWorksheet("Initiative归属").spliceRows(3, 1);
+  const result = await previewImport(await book.xlsx.writeBuffer(), "initiatives", context);
+  expect(result.errors).toEqual([]);
+  expect(result.items).toEqual([]);
+  expect(result.missing).toEqual([other]);
+});
