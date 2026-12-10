@@ -56,3 +56,10 @@ def test_manifest_declares_units_and_unavailable_metrics_without_substitution():
     assert rules["yield"]["displaySuffix"] == ""
     assert rules["yoy"]["nonPositiveBaseReason"] == "no_base"
     assert "ppp" not in rules
+
+
+def test_manifest_ignores_legacy_exchange_rate():
+    manifest = history_snapshot(2027, [], investment_exchange_rate=6)["manifest"]
+    assert manifest["units"]["source"]["investment"] == "USD"
+    assert manifest["investmentConversion"]["rate"] == 1
+    assert manifest["metricRules"]["yield"]["fxConverted"] is False
