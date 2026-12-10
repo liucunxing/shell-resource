@@ -1997,7 +1997,7 @@ function EditorContent({
               <div className="v19-allocation-toolbar">
               <div className="v19-ratio-legend">
                 <span>加权平均 Vol Phasing <b>{weightedPhasing == null ? "—" : `${wholeMetric(weightedPhasing * 100)}%`}</b></span>
-                <span title="Yield = 名单 C3（美元）合计 ÷ 同期间历史投资（美元）合计，历史投资已按配置汇率统一为美元；不平均各家比率，数据不完整或 YTD 覆盖未知时显示 —。">
+                <span title="Yield = 名单 C3（美元）合计 ÷ 同期间历史投资（美元）合计；不平均各家比率，数据不完整或 YTD 覆盖未知时显示 —。">
                   加权平均 Yield{" "}
                   <b>
                     {weightedYield == null

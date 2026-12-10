@@ -192,7 +192,7 @@ function rawData(state, identity, data, tab) {
     tabs,
     columns: [],
     rows: [],
-    notes: ["单位：Vol 为 KL；C3 为 K$，资源为K$；Yield 为 C3（美元）/ 历史投资（美元），历史投资已按配置汇率统一为美元，仅作表现参考。"],
+    notes: ["单位：Vol 为 KL；C3 和历史资源为 K$；Yield 为 C3（美元）/ 历史投资（美元），仅作表现参考。"],
     allowExport: true,
   };
   const common = [

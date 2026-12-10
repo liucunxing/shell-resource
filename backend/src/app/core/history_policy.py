@@ -2,7 +2,6 @@
 
 import re
 from datetime import datetime
-from math import isfinite
 from typing import Any
 
 DEFAULT_YTD_CUTOFF_MONTH = 10
@@ -89,13 +88,9 @@ def verified_history_coverage(
 
 
 def configured_investment_exchange_rate(reference: dict[str, Any] | None) -> float:
-    settings = (reference or {}).get("displaySettings", {})
-    value = settings.get("historyInvestmentExchangeRate") if isinstance(settings, dict) else None
-    if (
-        isinstance(value, (int, float)) and not isinstance(value, bool)
-        and isfinite(value) and value > 0
-    ):
-        return float(value)
+    # Compatibility for older API consumers; source investment is already USD.
+    # Retain any historical configuration for audit but never apply it.
+    del reference
     return 1.0
 
 

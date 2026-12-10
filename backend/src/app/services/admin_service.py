@@ -850,6 +850,8 @@ class AdminService(WorkspaceService):
 
     async def update_config(self, payload: AdminConfigDTO) -> dict:
         self._admin()
+        if payload.historyInvestmentExchangeRate is not None:
+            raise HTTPException(422, "历史费用源数据已是美元，不支持设置历史投资汇率")
         try:
             config = await self._locked_config()
             if config.revision != payload.expected_revision:
@@ -866,7 +868,6 @@ class AdminService(WorkspaceService):
             previous_history_mapping = configured_history_resources_by_department(config.reference)
             history_mapping = previous_history_mapping
             previous_ytd_month = configured_ytd_cutoff(config.reference)
-            previous_rate = configured_investment_exchange_rate(config.reference)
             previous_colors = config.reference.get("displaySettings", {}).get("legendColors", {})
             if payload.budgetReasons is not None:
                 ids = [reason["id"] for reason in payload.budgetReasons]
@@ -910,12 +911,6 @@ class AdminService(WorkspaceService):
             if payload.ytdCutoffMonth is not None:
                 display_settings = dict(config.reference.get("displaySettings", {}))
                 display_settings["ytdCutoffMonth"] = payload.ytdCutoffMonth
-                config.reference = {**config.reference, "displaySettings": display_settings}
-            if payload.historyInvestmentExchangeRate is not None:
-                display_settings = dict(config.reference.get("displaySettings", {}))
-                display_settings["historyInvestmentExchangeRate"] = (
-                    payload.historyInvestmentExchangeRate
-                )
                 config.reference = {**config.reference, "displaySettings": display_settings}
             if payload.legendColors is not None:
                 display_settings = dict(config.reference.get("displaySettings", {}))
@@ -962,10 +957,6 @@ class AdminService(WorkspaceService):
                 before["ytdCutoffMonth"] = previous_ytd_month
                 after["ytdCutoffMonth"] = payload.ytdCutoffMonth
                 notes.append("更新 YTD 展示截止月份（不代表源数据覆盖）")
-            if payload.historyInvestmentExchangeRate is not None:
-                before["historyInvestmentExchangeRate"] = previous_rate
-                after["historyInvestmentExchangeRate"] = payload.historyInvestmentExchangeRate
-                notes.append("更新历史投资汇率：源金额除以汇率转美元；规划人民币不变")
             self.repository.add_log(
                 0,
                 "CONFIG_UPDATE",
