@@ -78,7 +78,8 @@ class WorkspaceRepository:
         version_id: str | None = None,
     ) -> list[BudgetDO]:
         statement = select(BudgetDO).where(
-            BudgetDO.planning_year == year, BudgetDO.planning_version_id == version_id
+            BudgetDO.planning_year == year, BudgetDO.planning_version_id == version_id,
+            BudgetDO.deleted_at.is_(None),
         )
         if department is not None:
             statement = statement.where(BudgetDO.department.in_(departments(department)))
@@ -99,7 +100,7 @@ class WorkspaceRepository:
         owner_email: str | None,
         for_update: bool = False,
     ) -> BudgetDO | None:
-        statement = select(BudgetDO).where(BudgetDO.id == budget_id)
+        statement = select(BudgetDO).where(BudgetDO.id == budget_id, BudgetDO.deleted_at.is_(None))
         if planning_year is not None:
             statement = statement.where(BudgetDO.planning_year == planning_year)
         if department is not None:
@@ -262,7 +263,8 @@ class WorkspaceRepository:
             ):
                 return []
         ids = select(BudgetDO.id).where(
-            BudgetDO.planning_year == year, BudgetDO.planning_version_id == version_id
+            BudgetDO.planning_year == year, BudgetDO.planning_version_id == version_id,
+            BudgetDO.deleted_at.is_(None),
         )
         if version_id:
             ids = ids.where(BudgetDO.enabled.is_(True))

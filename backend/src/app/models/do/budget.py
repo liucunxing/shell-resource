@@ -1,6 +1,7 @@
+from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, BigInteger, Integer, Numeric, SmallInteger, String
+from sqlalchemy import JSON, BigInteger, DateTime, Integer, Numeric, SmallInteger, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.do.base import BaseDO, TimestampMixin
@@ -15,6 +16,7 @@ class BudgetDO(TimestampMixin, BaseDO):
     id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
     planning_version_id: Mapped[str | None] = mapped_column(String(32), index=True)
     initiative_key: Mapped[str | None] = mapped_column(String(64))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
     planning_year: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     sector: Mapped[str] = mapped_column(String(32), nullable=False)

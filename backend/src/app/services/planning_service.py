@@ -147,7 +147,7 @@ class PlanningService:
         )
 
     async def read_guard(self, budget: BudgetDO) -> PlanningVersionDO | None:
-        if not self.permitted(budget):
+        if budget.deleted_at is not None or not self.permitted(budget):
             raise HTTPException(404, "Initiative 不在当前授权范围")
         if budget.planning_version_id:
             return await self.version(budget.planning_version_id, lock=True)
@@ -402,6 +402,7 @@ class PlanningService:
             .where(
                 BudgetDO.planning_year == payload.planning_year,
                 BudgetDO.planning_version_id == (source.id if source else None),
+                BudgetDO.deleted_at.is_(None),
             )
             .order_by(BudgetDO.id)
         )
@@ -532,7 +533,8 @@ class PlanningService:
             raise HTTPException(409, "仅已发布版本可以驳回全部部门")
         before = version_view(version)
         budgets = list((await self.session.scalars(
-            select(BudgetDO).where(BudgetDO.planning_version_id == version_id)
+            select(BudgetDO).where(BudgetDO.planning_version_id == version_id,
+                                   BudgetDO.deleted_at.is_(None))
         )).all())
         states = (await self.states_for(budgets, create_missing=True)).values()
         for state in states:
@@ -556,7 +558,8 @@ class PlanningService:
         version = await self.version(version_id, lock=True)
         self.check_revision(version, payload.expected_revision)
         budgets = list(await self.session.scalars(
-            select(BudgetDO).where(BudgetDO.planning_version_id == version.id)
+            select(BudgetDO).where(BudgetDO.planning_version_id == version.id,
+                                   BudgetDO.deleted_at.is_(None))
             .order_by(BudgetDO.id).with_for_update().execution_options(populate_existing=True)
         ))
         before = version_view(version)
@@ -772,7 +775,8 @@ class PlanningService:
         if payload.sector not in (owner.sector or []):
             raise HTTPException(422, "Owner 未获授权当前业务线")
         budget = await self.session.get(BudgetDO, budget_id) if budget_id else None
-        if budget_id and (budget is None or budget.planning_version_id != version_id):
+        if budget_id and (budget is None or budget.planning_version_id != version_id
+                          or budget.deleted_at is not None):
             raise HTTPException(404, "项目不存在于当前版本")
         resource_type = admin.budget_resource_key(catalog, payload, budget)
         if budget and (
@@ -799,6 +803,7 @@ class PlanningService:
                 BudgetDO.initiative_name == payload.name,
                 BudgetDO.resource_type == resource_type,
                 BudgetDO.id != (budget_id or 0),
+                BudgetDO.deleted_at.is_(None),
             )
         )
         if duplicate:
@@ -883,6 +888,23 @@ class PlanningService:
             version = await self.version(version_id, lock=True)
             self.check_revision(version, payload.expected_revision)
             original_version = version_view(version)
+            if (len(set(payload.deleted_ids)) != len(payload.deleted_ids)
+                    or set(payload.deleted_ids) & {item.id for item in payload.items}):
+                raise HTTPException(422, "移除项目不能重复或同时更新")
+            if not payload.items and not payload.deleted_ids:
+                raise HTTPException(422, "没有需要导入的变更")
+            for budget_id in payload.deleted_ids:
+                budget = await self.session.get(BudgetDO, budget_id)
+                if budget is None or budget.planning_version_id != version_id or budget.deleted_at:
+                    raise HTTPException(404, "待移除项目不存在于当前版本")
+                budget.deleted_at = utc_now()
+                budget.enabled = False
+                budget.revision += 1
+                await self.session.flush()
+                await self.invalidate_project_confirmations(version, budget, "")
+                self.repository.add_log(budget.id, "VERSION_INITIATIVE_REMOVE", self.user.email,
+                                        {"versionId": version_id, "name": budget.initiative_name},
+                                        None, "模板缺失行经管理员确认移除")
             results = []
             for index, item in enumerate(payload.items, 2):
                 command = VersionInitiativeDTO(**{
@@ -896,6 +918,7 @@ class PlanningService:
                 except HTTPException as exc:
                     raise HTTPException(exc.status_code, f"第 {index} 行：{exc.detail}") from exc
             result = {"total": len(results), "items": results,
+                      "deleted": len(payload.deleted_ids),
                       "version": original_version if payload.preview else version_view(version)}
             if payload.preview:
                 await self.session.rollback()

@@ -61,7 +61,8 @@ export function parseAdminRows(kind, rows, context = {}) {
   const errors = [],
     items = [],
     rowNumbers = [],
-    seen = new Set();
+    seen = new Set(),
+    presentIds = new Set();
   const catalog = organizationCatalog(context.organizationCatalog);
   const departments = catalogKeyIndex(catalog, "departments");
   const resources = catalogKeyIndex(catalog, "resources");
@@ -146,6 +147,7 @@ export function parseAdminRows(kind, rows, context = {}) {
         active,
         reason = "",
       ] = cells;
+      if (id) presentIds.add(String(id));
       const department = resolveCatalogKey(departments, departmentText);
       const current = id && context.initiatives?.find(item => String(item.id) === id);
       const requestedResource = resolveCatalogKey(resources, resourceText);
@@ -198,11 +200,14 @@ export function parseAdminRows(kind, rows, context = {}) {
   }
   if (rows.length > 5000)
     errors.push({ row: 0, message: "单次最多导入5000行" });
-  if (!items.length && !errors.length)
+  const missing = kind === "initiatives" && !errors.length
+    ? (context.initiatives || []).filter(item => !presentIds.has(String(item.id))) : [];
+  if (!items.length && !missing.length && !errors.length)
     errors.push({ row: 0, message: kind === "initiatives" && rows.some(row => row.cells.some(Boolean))
       ? "模板中没有需要导入的变更" : "模板中没有可导入的数据" });
   return {
     items,
+    missing,
     rowNumbers,
     errors,
     total: rows.filter((row) => row.cells.some(Boolean)).length,
@@ -249,7 +254,9 @@ export async function exportWorkbook(kind, context = {}) {
     ["说明", "内容"],
     [
       "导入方式",
-      "上传后先校验并预览；确认后整批写入，任一行失败整批不写。未列出的现有记录保持不变。",
+      kind === "initiatives"
+        ? "上传后先校验并预览；确认后整批写入。模板中缺失的项目默认保留，可在预览中选择移除。"
+        : "上传后先校验并预览；确认后整批写入，任一行失败整批不写。未列出的现有记录保持不变。",
     ],
     [
       "当前版本",

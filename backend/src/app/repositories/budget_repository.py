@@ -28,7 +28,7 @@ class BudgetRepository(BaseRepository[BudgetDO]):
         resource_type_keyword: str | None,
         status: int | None,
     ) -> list[BudgetDO]:
-        statement = select(BudgetDO)
+        statement = select(BudgetDO).where(BudgetDO.deleted_at.is_(None))
         if planning_year is not None:
             statement = statement.where(BudgetDO.planning_year == planning_year)
         if department is not None:
@@ -61,7 +61,7 @@ class BudgetRepository(BaseRepository[BudgetDO]):
         for_update: bool = False,
     ) -> BudgetDO | None:
         statement = select(BudgetDO).where(
-            BudgetDO.id == budget_id,
+            BudgetDO.id == budget_id, BudgetDO.deleted_at.is_(None),
         )
         if planning_year is not None:
             statement = statement.where(BudgetDO.planning_year == planning_year)
@@ -91,6 +91,7 @@ class BudgetRepository(BaseRepository[BudgetDO]):
             ),
         ).where(
             BudgetDO.planning_year == planning_year,
+            BudgetDO.deleted_at.is_(None),
             BudgetDO.department.in_(departments(department)),
             BudgetDO.sector == sector,
         )
