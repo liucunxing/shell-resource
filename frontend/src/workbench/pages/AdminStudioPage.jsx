@@ -10,6 +10,7 @@ import {
 import { Alert } from "../../components/ui/alert";
 import { Card } from "../../components/ui/card";
 import { Button } from "../../components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Input } from "../../components/ui/input";
 import {
   Table,
@@ -105,7 +106,21 @@ export function initiativePayload(row) {
   };
 }
 
-function InitiativesPage({
+export function initiativeDeleteStatus(item) {
+  if (item._key?.startsWith("new:")) return "未开始";
+  const workflow = item.workflow;
+  if (workflow?.confirmed) return "已确认";
+  if (workflow?.submitted) return "已提交 · 待确认";
+  if (workflow?.requiresResubmission) return "待重新提交";
+  if (workflow?.hasSavedDraft) return "已保存";
+  if (!workflow) {
+    const totals = E.totals([item]);
+    if (totals.allocated || totals.otherBudget) return "已保存";
+  }
+  return "未开始";
+}
+
+export function InitiativesPage({
   items,
   identity,
   roles,
@@ -126,6 +141,7 @@ function InitiativesPage({
   const [drafts, setDrafts] = useState({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const rows = [
     ...items.map((item) => ({
       ...item,
@@ -221,6 +237,48 @@ function InitiativesPage({
       setError(
         `${saved ? `已保存 ${wholeMetric(saved)} 项；其余修改仍保留。` : ""}${failure.message}`,
       );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    const target = deleteTarget;
+    if (!target || busy || previewMode) return;
+    if (target.versionId !== (state.planningVersion?.id || null) ||
+        target.revision !== (state.planningVersion?.revision ?? null)) {
+      setDeleteTarget(null);
+      setError("规划版本已变化，请刷新后重新确认删除。");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      if (target.row._key.startsWith("new:")) {
+        setDrafts(old => {
+          const next = { ...old };
+          delete next[target.row._key];
+          return next;
+        });
+      } else if (apiMode) {
+        const refreshed = await manageAdminBudget("delete", target.row, {});
+        if (!refreshed) {
+          setDeleteTarget(null);
+          setError("删除结果未能刷新，请重新加载页面后查看。");
+          return;
+        }
+        setDrafts(old => {
+          const next = { ...old };
+          delete next[target.row._key];
+          return next;
+        });
+      } else {
+        mutate(draft => E.deleteAdminBudget(draft, target.row.id, identity));
+      }
+      setDeleteTarget(null);
+      notify("已删除项目。");
+    } catch (failure) {
+      setDeleteTarget(null);
+      setError(failure.message || "删除失败，请重试。");
     } finally {
       setBusy(false);
     }
@@ -393,6 +451,7 @@ function InitiativesPage({
                   "预算（元）",
                   "状态",
                   "变化原因（选填）",
+                  "操作",
                 ].map((label) => (
                   <TableHead key={label}>{label}</TableHead>
                 ))}
@@ -510,6 +569,21 @@ function InitiativesPage({
                       }
                     />
                   </TableCell>
+                  <TableCell>
+                    <TooltipProvider delayDuration={100} disableHoverableContent>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button type="button" variant="destructive" size="icon-sm"
+                            className="rounded-full" disabled={busy || previewMode}
+                            aria-label={`移除 ${row.name || "新增项目"}`}
+                            onClick={() => setDeleteTarget({ row, status: initiativeDeleteStatus(row),
+                              versionId: state.planningVersion?.id || null,
+                              revision: state.planningVersion?.revision ?? null })}>−</Button>
+                        </TooltipTrigger>
+                        <TooltipContent className="bg-black text-white" side="top">移除此项目</TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -519,6 +593,14 @@ function InitiativesPage({
           项目配置变化保留原名单和金额，不会停用版本；取消项目保留历史。
         </p>
       </Card>
+      {deleteTarget && (
+        <WorkflowDialog title="删除项目" busy={busy} onClose={() => setDeleteTarget(null)}
+          onConfirm={remove} confirmLabel="确认删除" confirmVariant="destructive">
+          <p>{deleteTarget.status === "未开始"
+            ? `是否删除项目“${deleteTarget.row.name || "新增项目"}”？`
+            : `当前 Initiative“${deleteTarget.row.name}”状态为${deleteTarget.status}，是否确认删除？`}</p>
+        </WorkflowDialog>
+      )}
     </>
   );
 }
