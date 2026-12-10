@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const harness = vi.hoisted(() => ({ slots: [], cursor: 0, effects: [], context: {},
-  list: vi.fn(), update: vi.fn() }));
+  list: vi.fn(), update: vi.fn(), remove: vi.fn() }));
 vi.mock("react", async (original) => ({
   ...(await original()),
   useRef(initial) { return (harness.slots[harness.cursor++] ??= { current: initial }); },
@@ -27,6 +27,7 @@ vi.mock("../src/workbench/WorkbenchContext.jsx", () => ({ useWorkbench: () => ha
 vi.mock("../src/workbench/api.js", () => ({
   listAdminUsers: (...args) => harness.list(...args),
   updateAdminUser: (...args) => harness.update(...args),
+  removeUserProjects: (...args) => harness.remove(...args),
 }));
 import { AdminUsersPanel } from "../src/workbench/pages/AdminUsersPanel.jsx";
 
@@ -51,6 +52,7 @@ beforeEach(() => {
     roles: [], loading: false, notify: vi.fn(), refresh: vi.fn() };
   harness.list.mockReset().mockResolvedValue({ items: [user], total: 1, lead_sectors_by_department: { MKT: ["B2B"] } });
   harness.update.mockReset().mockResolvedValue(user);
+  harness.remove.mockReset().mockResolvedValue({ items: [{id: 1}, {id: 2}], snapshot: "abc", version: { id: "202702", revision: 6 } });
 });
 
 it("coalesces the user list reload until the saved workspace permissions finish refreshing", async () => {
@@ -140,5 +142,98 @@ it("saves only changed project assignments against the version opened for editin
       { budget_id: 1, owner_email: "other@example.test" },
       { budget_id: 2, owner_email: user.email },
     ] },
+  }));
+});
+
+
+it("offers scoped current-version project removal and keeps the user edit open", async () => {
+  const person = { ...user, department: ["MKT", "ICE"], has_initiatives: true };
+  const projects = [
+    { id: "1", name: "待移除", department: "ICE", sector: "B2B", ownerId: user.email, enabled: true, workflow: {} },
+    { id: "2", name: "停用项目", department: "ICE", sector: "B2B", ownerId: user.email, enabled: false, workflow: { hasSavedDraft: true } },
+    { id: "3", name: "其他部门", department: "MKT", sector: "B2B", ownerId: user.email },
+    { id: "4", name: "其他负责人", department: "ICE", sector: "B2B", ownerId: "other@example.test" },
+  ];
+  harness.context.state = { planningVersion: { id: "202702", revision: 5 }, initiatives: projects };
+  harness.context.refresh.mockResolvedValue(true);
+  harness.list.mockResolvedValue({ items: [person], total: 1,
+    lead_sectors_by_department: { MKT: ["B2B"], ICE: ["B2B"] } });
+  harness.update.mockRejectedValueOnce(Object.assign(new Error("不能移除仍有项目的部门"), { status: 409 }));
+  render(); await flush();
+  find(render(), node => node.props?.children === "编辑").props.onClick();
+  find(render(), node => node.props?.children === "ICE" && node.props?.["aria-pressed"] === true).props.onClick();
+  await find(render(), node => node.props?.title === "修改人员").props.onConfirm();
+  find(render(), node => node.props?.children === "快捷移除入口").props.onClick();
+  let dialog = find(render(), node => node.props?.title === "快捷移除项目 · 202702");
+  expect(find(dialog, node => node.props?.["aria-label"] === "移除 待移除")).toBeTruthy();
+  expect(find(dialog, node => node.props?.["aria-label"] === "移除 停用项目")).toBeTruthy();
+  expect(find(dialog, node => node.props?.["aria-label"] === "移除 其他负责人")).toBeFalsy();
+  expect(find(dialog, node => node.props?.["aria-label"] === "移除 其他部门")).toBeFalsy();
+  find(dialog, node => node.props?.children === "一键移除").props.onClick();
+  const confirm = find(render(), node => node.props?.title === "确认移除项目");
+  expect(harness.remove).not.toHaveBeenCalled();
+  await confirm.props.onConfirm();
+  await find(render(), node => node.props?.title === "确认移除项目").props.onConfirm();
+  expect(harness.remove).toHaveBeenCalledWith(user.id, expect.objectContaining({
+    version_id: "202702", expected_revision: 5, project_ids: [1, 2], departments: ["ICE"],
+    preview: false, snapshot: "abc", scope: "current",
+  }));
+  expect(find(render(), node => node.props?.title === "修改人员")).toBeTruthy();
+  expect(harness.update).toHaveBeenCalledTimes(1);
+});
+
+
+it("removes one project only after confirmation and reports stale-version errors", async () => {
+  const person = { ...user, department: ["MKT", "ICE"], has_initiatives: true };
+  harness.context.state = { planningVersion: { id: "202702", revision: 5 }, initiatives: [
+    { id: "1", name: "项目一", department: "ICE", sector: "B2B", ownerId: user.email, workflow: {} },
+    { id: "2", name: "项目二", department: "ICE", sector: "B2B", ownerId: user.email, workflow: {} },
+  ] };
+  harness.list.mockResolvedValue({ items: [person], total: 1,
+    lead_sectors_by_department: { MKT: ["B2B"], ICE: ["B2B"] } });
+  harness.update.mockRejectedValueOnce(Object.assign(new Error("不能移除仍有项目的部门（ICE）"), { status: 409 }));
+  render(); await flush();
+  find(render(), node => node.props?.children === "编辑").props.onClick();
+  find(render(), node => node.props?.children === "ICE" && node.props?.["aria-pressed"] === true).props.onClick();
+  await find(render(), node => node.props?.title === "修改人员").props.onConfirm();
+  find(render(), node => node.props?.children === "快捷移除入口").props.onClick();
+  find(render(), node => node.props?.["aria-label"] === "移除 项目一").props.onClick();
+  find(render(), node => node.props?.title === "确认移除项目").props.onClose();
+  expect(harness.remove).not.toHaveBeenCalled();
+  find(render(), node => node.props?.["aria-label"] === "移除 项目一").props.onClick();
+  harness.remove.mockRejectedValueOnce(new Error("规划版本已变化，请刷新"));
+  await find(render(), node => node.props?.title === "确认移除项目").props.onConfirm();
+  expect(harness.remove).toHaveBeenCalledWith(user.id, expect.objectContaining({ project_ids: [1], preview: true }));
+  expect(find(render(), node => node.props?.children === "规划版本已变化，请刷新")).toBeTruthy();
+  expect(find(render(), node => node.props?.["aria-label"] === "移除 项目二")).toBeTruthy();
+});
+
+
+it("previews the chosen cross-version scope before allowing removal", async () => {
+  const person = { ...user, department: ["MKT", "ICE"], has_initiatives: true };
+  harness.context.state = { planningVersion: { id: "202702", revision: 5 }, initiatives: [
+    { id: "1", name: "项目一", department: "ICE", sector: "B2B", ownerId: user.email, workflow: {} },
+  ] };
+  harness.context.refresh.mockResolvedValue(true);
+  harness.list.mockResolvedValue({ items: [person], total: 1,
+    lead_sectors_by_department: { MKT: ["B2B"], ICE: ["B2B"] } });
+  harness.update.mockRejectedValueOnce(Object.assign(new Error("不能移除仍有项目的部门（ICE）"), { status: 409 }));
+  harness.remove.mockResolvedValue({ snapshot: "snapshot", version: { id: "202702", revision: 6 }, items: [
+    { id: 1, name: "项目一", versionId: "202702", versionName: "当前", department: "ICE", enabled: true },
+    { id: 11, name: "项目一", versionId: "202701", versionName: "旧版", department: "ICE", enabled: false },
+  ] });
+  render(); await flush();
+  find(render(), node => node.props?.children === "编辑").props.onClick();
+  find(render(), node => node.props?.children === "ICE" && node.props?.["aria-pressed"] === true).props.onClick();
+  await find(render(), node => node.props?.title === "修改人员").props.onConfirm();
+  find(render(), node => node.props?.children === "快捷移除入口").props.onClick();
+  find(render(), node => node.props?.["aria-label"] === "移除 项目一").props.onClick();
+  find(render(), node => node.props?.["aria-label"] === "移除版本范围").props.onChange({ target: { value: "all" } });
+  await find(render(), node => node.props?.title === "确认移除项目").props.onConfirm();
+  expect(harness.remove).toHaveBeenLastCalledWith(user.id, expect.objectContaining({ scope: "all", preview: true }));
+  expect(find(render(), node => node.props?.["aria-label"] === "受影响版本项目")).toBeTruthy();
+  await find(render(), node => node.props?.title === "确认移除项目").props.onConfirm();
+  expect(harness.remove).toHaveBeenLastCalledWith(user.id, expect.objectContaining({
+    scope: "all", preview: false, snapshot: "snapshot",
   }));
 });

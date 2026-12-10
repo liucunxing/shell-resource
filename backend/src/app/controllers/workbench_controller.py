@@ -23,6 +23,7 @@ from app.schemas.dto.workbench import (
     AdminBudgetsUpdateDTO,
     AdminConfigDTO,
     AdminUserDTO,
+    AdminUserProjectRemovalDTO,
     AdminUsersImportDTO,
     AdminUserUpdateDTO,
     DistributorAllocationCreateDTO,
@@ -303,6 +304,16 @@ async def post_admin_user(
     user: Annotated[WorkbenchUser, Depends(get_effective_workbench_user)],
 ) -> ApiResponse[dict]:
     return success(await _admin_service(session, user).create_user(payload))
+
+
+@router.post("/admin/users/{user_id}/project-removal", response_model=ApiResponse[dict],
+             summary="预览或移除人员部门下的跨版本项目")
+async def remove_user_projects(
+    user_id: int, payload: AdminUserProjectRemovalDTO,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    user: Annotated[WorkbenchUser, Depends(get_effective_workbench_user)],
+) -> ApiResponse[dict]:
+    return success(await _admin_service(session, user).remove_user_projects(user_id, payload))
 
 
 @router.put("/admin/users/{user_id}", response_model=ApiResponse[dict], summary="修改人员权限")

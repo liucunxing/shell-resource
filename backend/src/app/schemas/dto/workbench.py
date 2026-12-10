@@ -8,6 +8,26 @@ from app.core.resource_access import RESOURCE_TYPES, SECTORS, canonical_resource
 from app.schemas.dto.organization_catalog import OrganizationCatalog
 
 
+class AdminUserProjectRemovalDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version_id: str = Field(min_length=1, max_length=32)
+    expected_revision: int = Field(ge=0)
+    departments: list[str] = Field(min_length=1, max_length=100)
+    project_ids: list[int] = Field(min_length=1, max_length=5000)
+    scope: Literal["current", "all"]
+    preview: bool = True
+    snapshot: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_selection(self) -> "AdminUserProjectRemovalDTO":
+        if (len(set(self.project_ids)) != len(self.project_ids)
+                or any(i <= 0 for i in self.project_ids)):
+            raise ValueError("项目标识无效或重复")
+        if not self.preview and not self.snapshot:
+            raise ValueError("请先预览影响范围")
+        return self
+
+
 class AdminUserDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -218,7 +238,7 @@ class OtherBudgetDTO(BaseModel):
 
 
 class InitiativeTrialStateDTO(BaseModel):
-    metric: Literal["vol", "c3", "investment"]
+    metric: Literal["vol", "c3", "investment", "equal"]
     period: Literal["2025", "2026Ytd"]
     baselineRows: list[DraftRowDTO]
     allocationFingerprint: str = Field(max_length=1048576)

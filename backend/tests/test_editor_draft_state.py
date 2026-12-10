@@ -19,12 +19,33 @@ TRIAL_STATE = {
 }
 
 
+def test_equal_trial_state_is_valid():
+    payload = InitiativeDraftUpdateDTO(
+        expected_revision=0,
+        editorState={**EDITOR_STATE, "trial": {**TRIAL_STATE, "metric": "equal"}},
+    )
+    assert payload.editorState.trial.metric == "equal"
+
+
 def draft(revision, **values):
     return InitiativeDraftUpdateDTO(
         expected_revision=revision,
         rows=[{"dealerId": "d1", "amount": 100}],
         **values,
     )
+
+
+@pytest.mark.asyncio
+async def test_equal_trial_persists_with_draft():
+    session, _, budgets = await prepare()
+    try:
+        owner = service(session, user())
+        state = {**EDITOR_STATE, "trial": {**TRIAL_STATE, "metric": "equal"}}
+        saved = await owner.save_draft(budgets[0].id, draft(0, editorState=state))
+        session.expire_all()
+        assert (await owner.get_draft(int(saved["id"])))["editorState"] == state
+    finally:
+        await session.close()
 
 
 @pytest.mark.asyncio
