@@ -28,7 +28,9 @@ async def seed_v20_prototype(session: AsyncSession, prototype: dict) -> dict:
         for key, fields in (access.get("departments") or {}).items()
     }
     config.role_resources = default_role_resources()
-    config.reference = {**(config.reference or {}), "localPermissionBaseline": "V20"}
+    # Preserve the archived V19 fixture's department keys independently of current defaults.
+    config.reference = {**(config.reference or {}), "localPermissionBaseline": "V20",
+                        "historyResourcesByDepartment": {"CAPEX": ["Capex"]}}
     await session.commit()
     manifest["permissionAdaptation"] = {
         "baseline": "V20",

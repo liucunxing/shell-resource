@@ -3,7 +3,7 @@
 
 const entries = (keys) => keys.map((key) => ({ key, label: key, enabled: true }));
 const legacyCatalog = {
-  departments: entries(["MKT", "ICE", "CAPEX"]),
+  departments: entries(["MKT", "ICE", "NRD"]),
   resources: entries(["MRD", "SP&A", "ICE Rebate", "Capex"]),
 };
 

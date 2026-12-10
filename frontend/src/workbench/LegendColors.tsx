@@ -65,7 +65,7 @@ export function resolveDepartmentColor(
   return (
     configured(colors.departments?.[key]) ||
     (
-      { MKT: "#003C88", ICE: "#EB8705", CAPEX: "#641964" } as Record<
+      { MKT: "#003C88", ICE: "#EB8705", NRD: "#641964" } as Record<
         string,
         string
       >

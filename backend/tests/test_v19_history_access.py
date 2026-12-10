@@ -40,7 +40,7 @@ def test_business_departments_define_expense_union(role):
     user = person(role, affiliation_department=None, history_resources=())
     access = historical_resource_access(user, {"ICE": []})
     assert access["resources"] == ["MRD", "SP&A", "ICE Rebate"]
-    assert historical_resource_access(replace(user, department="CAPEX"))["resources"] == ["Capex"]
+    assert historical_resource_access(replace(user, department="NRD"))["resources"] == ["Capex"]
     assert historical_resource_access(replace(user, department=[]))["resources"] == []
 
 

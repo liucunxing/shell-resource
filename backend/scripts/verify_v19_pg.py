@@ -604,7 +604,7 @@ async def check_user_permissions(api: AcceptanceAPI, checks: list[dict[str, str]
     await api.call(
         "PUT", f"admin/users/{created['id']}",
         body={**body, "history_resources": [], "affiliation_sector": "PCMO",
-              "affiliation_department": "CAPEX"},
+              "affiliation_department": "NRD"},
     )
     record(
         checks,
