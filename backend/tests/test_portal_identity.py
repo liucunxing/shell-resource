@@ -1,5 +1,6 @@
 """Portal email reuses the database-backed workbench identity boundary."""
 
+from hashlib import md5
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -19,8 +20,11 @@ async def test_portal_email_maps_to_database_admin(monkeypatch):
         display_name="Portal Admin", sector=None,
     ))
     monkeypatch.setattr(workbench_user.WorkspaceRepository, "get_permission", lookup)
+    monkeypatch.setattr(workbench_user.WorkspaceRepository, "email_for_md5", AsyncMock(
+        return_value="example.user02@example.invalid",
+    ))
     user = await workbench_user.get_current_workbench_user(
-        None, " Example.User02@Example.Invalid "
+        None, md5(b"example.user02@example.invalid", usedforsecurity=False).hexdigest(),
     )
     lookup.assert_awaited_once_with("example.user02@example.invalid")
     assert user.email == "example.user02@example.invalid"
@@ -30,7 +34,7 @@ async def test_portal_email_maps_to_database_admin(monkeypatch):
 @pytest.mark.asyncio
 async def test_unmapped_or_disabled_portal_identity_is_denied(monkeypatch):
     monkeypatch.setattr(
-        workbench_user.WorkspaceRepository, "get_permission", AsyncMock(return_value=None)
+        workbench_user.WorkspaceRepository, "email_for_md5", AsyncMock(return_value=None)
     )
     with pytest.raises(HTTPException) as error:
         await workbench_user.get_current_workbench_user(None, "unknown@example.com")

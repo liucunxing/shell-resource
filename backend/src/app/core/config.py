@@ -73,6 +73,8 @@ class Settings(BaseModel):
     cors_origins: list[str] = Field(default_factory=list)
     serve_frontend: bool = False
     frontend_dist_path: str = str(PROJECT_ROOT.parent / "frontend" / "dist")
+    manual_login_password: SecretStr | None = None
+    manual_login_signing_key: SecretStr | None = None
 
     # Inert legacy TOML compatibility: V20 removed Insight and all model calls.
     # Accept old keys so existing private settings still load; never expose secrets.
@@ -160,7 +162,10 @@ def get_settings() -> Settings:
         key: value for key, value in environment_overrides.items() if value is not None
     }
     for name in Settings.model_fields:
-        if name.startswith(("resource_portal_", "data_agent_")) and name.upper() in os.environ:
+        if (
+            name.startswith(("resource_portal_", "data_agent_", "manual_login_"))
+            and name.upper() in os.environ
+        ):
             value = os.environ[name.upper()]
             if name in {"resource_portal_parent_origins", "data_agent_uat_emails"}:
                 configured_overrides[name] = [

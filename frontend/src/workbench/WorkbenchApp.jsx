@@ -293,6 +293,7 @@ export function PortalLogin({
   editable = loginEmailEditable,
 }) {
   const [draftEmail, setDraftEmail] = useState(email);
+  const [password, setPassword] = useState("");
   useEffect(() => setDraftEmail(email), [email]);
   const loginEmail = (editable ? draftEmail : email).trim();
   return (
@@ -343,14 +344,17 @@ export function PortalLogin({
           aria-labelledby="portal-login-title"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!loading && loginEmail) onSubmit(loginEmail.toLowerCase());
+            if (editable && !loading && loginEmail && password) {
+              onSubmit(loginEmail.toLowerCase(), password);
+              setPassword("");
+            }
           }}
         >
           <div className="login-card-heading">
             <h2 id="portal-login-title">登录资源投资工作台</h2>
             <p>
               {editable
-                ? "请输入已获授权的工作邮箱登录。"
+                ? "请输入已获授权的工作邮箱和密码。"
                 : "邮箱由帆软 Portal 自动传入，不能手工修改。"}
             </p>
           </div>
@@ -381,11 +385,30 @@ export function PortalLogin({
             </span>
           </Label>
 
+          {editable && (
+            <Label className="login-email-field">
+              <span>密码</span>
+              <span className="login-input-wrap">
+                <LockKey size={20} aria-hidden="true" />
+                <Input
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  disabled={loading}
+                  required
+                  maxLength={1024}
+                  placeholder="请输入密码"
+                />
+              </span>
+            </Label>
+          )}
+
           <Button
             variant="outline"
             type="submit"
             className="login-submit"
-            disabled={loading || !loginEmail}
+            disabled={!editable || loading || !loginEmail || !password}
           >
             <span>{loading ? "正在加载工作台…" : "进入工作台"}</span>
             <ArrowRight size={20} weight="bold" aria-hidden="true" />

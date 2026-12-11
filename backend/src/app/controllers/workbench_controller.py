@@ -12,7 +12,7 @@ from app.core.responses import ApiResponse, success
 from app.db.session import get_db_session
 from app.dependencies.storage import get_workbench_blob_storage
 from app.dependencies.workbench_preview import get_effective_workbench_user
-from app.dependencies.workbench_user import WorkbenchUser
+from app.dependencies.workbench_user import WorkbenchUser, authenticate_manual_login
 from app.repositories.budget_repository import BudgetDistributorRepository, BudgetRepository
 from app.repositories.reference_repository import ReferenceRepository
 from app.schemas.dto.workbench import (
@@ -29,6 +29,7 @@ from app.schemas.dto.workbench import (
     DistributorAllocationCreateDTO,
     DistributorAllocationUpdateDTO,
     InitiativeDraftUpdateDTO,
+    ManualLoginDTO,
     PublishDTO,
 )
 from app.schemas.vo.workbench import (
@@ -44,6 +45,20 @@ from app.services.workspace_service import WorkspaceService
 from app.storage.azure_blob import AzureBlobStorage
 
 router = APIRouter()
+manual_auth_router = APIRouter()
+
+
+@manual_auth_router.post("/manual-login", response_model=ApiResponse[dict[str, str]])
+async def manual_login(
+    payload: ManualLoginDTO,
+    response: Response,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> ApiResponse[dict[str, str]]:
+    token = await authenticate_manual_login(
+        session, payload.email, payload.password.get_secret_value(),
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return success({"sessionToken": token})
 
 
 def _workbench_service(session: AsyncSession, user: WorkbenchUser) -> WorkbenchService:

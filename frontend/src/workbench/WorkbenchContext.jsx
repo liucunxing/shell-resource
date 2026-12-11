@@ -850,7 +850,7 @@ export function WorkbenchProvider({ children }) {
     }
   };
 
-  const setDevelopmentEmail = async (email) => {
+  const setDevelopmentEmail = async (email, password) => {
     if (portalMode) {
       if (email) return;
       try {
@@ -863,10 +863,23 @@ export function WorkbenchProvider({ children }) {
       return;
     }
     if (demoMode) return;
+    let sessionToken = "";
+    if (email && !getLocalPreviewConfig()) {
+      setLoading(true);
+      setStorageWarning("");
+      try {
+        ({ sessionToken } = await api.manualLogin(email, password));
+        if (!sessionToken) throw Error("服务未返回登录会话，请重试。");
+      } catch (error) {
+        setStorageWarning(error.message || "登录失败，请重试。");
+        setLoading(false);
+        return;
+      }
+    }
     setPreviewUserEmail("");
     setPreviewActor(null);
     globalThis.sessionStorage?.removeItem?.(locationKey);
-    api.setDevelopmentEmail(email);
+    api.setDevelopmentEmail(email, sessionToken);
     api.setPlanningVersion("");
     setDevEmailState(api.getDevelopmentEmail());
     clearApiWorkspace();

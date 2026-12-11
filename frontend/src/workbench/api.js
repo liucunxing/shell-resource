@@ -5,6 +5,7 @@ import { assertPreviewResponseCurrent, getPreviewEpoch, getPreviewUserEmail } fr
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "/api/v1/workbench").replace(/\/$/, "");
 const planningYear = Number(import.meta.env.VITE_PLANNING_YEAR || 2027);
 export const DEV_EMAIL_KEY = "shell-resource-dev-email";
+const MANUAL_SESSION_KEY = "shell-resource-manual-session";
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -22,11 +23,13 @@ export function getDevelopmentEmail() {
   return String(sessionStorage.getItem(DEV_EMAIL_KEY) || "").trim();
 }
 
-export function setDevelopmentEmail(email) {
+export function setDevelopmentEmail(email, sessionToken = "") {
   if (isPortalEntry()) return;
   if (getLocalPreviewConfig()) { setLocalPreviewEmail(String(email || "").trim()); return; }
   const value = String(email || "").trim();
   if (typeof sessionStorage === "undefined") return;
+  if (value && sessionToken) sessionStorage.setItem(MANUAL_SESSION_KEY, sessionToken);
+  else sessionStorage.removeItem(MANUAL_SESSION_KEY);
   if (value) sessionStorage.setItem(DEV_EMAIL_KEY, value);
   else sessionStorage.removeItem(DEV_EMAIL_KEY);
 }
@@ -48,6 +51,8 @@ export function acceptPortalEmail() {
 
 function emailHeader() {
   const email = getDevelopmentEmail();
+  const token = !getLocalPreviewConfig() && globalThis.sessionStorage?.getItem(MANUAL_SESSION_KEY);
+  if (email && token) return { Authorization: `Bearer ${token}` };
   return email ? { "X-User-Email": email } : {};
 }
 
@@ -65,7 +70,7 @@ export async function request(path, options = {}) {
       ...(previewEmail ? { cache: "no-store" } : {}),
       headers: {
         Accept: "application/json",
-        ...(isPortalEntry() ? {} : emailHeader()),
+        ...(isPortalEntry() || path === "/manual-login" ? {} : emailHeader()),
         ...(options.body ? { "Content-Type": "application/json" } : {}),
         ...options.headers,
         ...(previewEmail ? { "X-Preview-User-Email": previewEmail } : {}),
@@ -100,6 +105,9 @@ export async function request(path, options = {}) {
 let selectedVersionId = "";
 export const setPlanningVersion = (id) => { selectedVersionId = String(id || ""); };
 export const currentIdentity = () => request("/identity");
+export const manualLogin = (email, password) => request("/manual-login", {
+  method: "POST", body: JSON.stringify({ email, password }),
+});
 export const workspace = (versionId = selectedVersionId) => request(`/workspace?planning_year=${planningYear}${versionId ? `&version_id=${encodeURIComponent(versionId)}` : ""}`);
 export const versionComparisonSummary = (id) => request(`/version-comparison/summary?planning_year=${planningYear}&version_id=${encodeURIComponent(id)}`);
 export const planningVersions = () => request(`/planning-versions?planning_year=${planningYear}`, { cache: "no-store" });

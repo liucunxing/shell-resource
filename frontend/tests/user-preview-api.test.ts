@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { request } from "../src/workbench/api.js";
+import { DEV_EMAIL_KEY, request } from "../src/workbench/api.js";
 import { getPreviewUserEmail, setPreviewUserEmail } from "../src/workbench/userPreview";
 import { initializePortalSession, disposePortalChild } from "../src/portal/session";
 
@@ -8,7 +8,7 @@ const ok = (data = {}) => ({ ok: true, status: 200, json: async () => ({ code: 2
 
 beforeEach(() => {
   setPreviewUserEmail("");
-  vi.stubGlobal("sessionStorage", { getItem: () => "admin@example.test" });
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => key === DEV_EMAIL_KEY ? "admin@example.test" : null });
 });
 afterEach(() => {
   setPreviewUserEmail("");

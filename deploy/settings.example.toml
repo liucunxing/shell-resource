@@ -36,6 +36,9 @@ sso_client_secret = ""
 # Portal receiver (independent from the existing FineReport entry).
 # Enable only after the additive session migration and both sides' configuration.
 resource_portal_enabled = false
+# Optional manual login. Put both values in the private settings.toml profile.
+# manual_login_password = ""
+# manual_login_signing_key = "" # Independent random secret, at least 32 bytes.
 resource_portal_issuer = "https://portal.example.invalid"
 resource_portal_origin = "https://resource.digitalshell.com.cn"
 resource_portal_parent_origins = ["https://portal.example.invalid"]

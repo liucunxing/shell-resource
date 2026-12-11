@@ -28,6 +28,8 @@ describe("Portal-only login screen", () => {
     expect(html).not.toMatch(/<input[^>]*readonly=""/);
     expect(html).toContain('aria-readonly="false"');
     expect(html).toContain("请输入工作邮箱");
+    expect(html).toContain('type="password"');
+    expect(html).toMatch(/autocomplete="current-password"/i);
     expect(html).not.toContain('class="login-session-note"');
   });
 

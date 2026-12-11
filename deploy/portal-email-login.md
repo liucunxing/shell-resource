@@ -6,7 +6,7 @@
 
 前端在首次加载工作台之前接收 `user_email`，仅接受 32 位 MD5 十六进制摘要，保存到当前标签页并清除地址栏中的该参数。有效摘要自动请求后端匹配权限账号，有权限直接进入工作台。明文邮箱、空值、格式错误和重复参数会清除旧身份；没有参数时保留当前标签页的已有身份，支持刷新。用户主动切换账号时，可通过手工输入框提交邮箱。Demo 模式不受影响。
 
-继续使用现有 `X-User-Email` API 链路。后端对手工邮箱按同样规则计算 MD5，再匹配 PG `data.user_permissions`。仅允许唯一匹配、已启用且角色有效的账号进入。匹配冲突会拒绝登录，后续请求继续检查账号权限。
+OnePage 继续通过 `X-User-Email` 传递 MD5，后端匹配 PG `data.user_permissions`。手工登录改为 `POST /api/v1/workbench/manual-login`，提交 `email` 和 `password`。后端校验密码、账号状态和权限后签发有效期 8 小时的会话，之后由浏览器通过 `Authorization: Bearer` 发送，在当前标签页刷新时可继续使用。正常部署环境的 `X-User-Email` 不接受明文邮箱。
 
 部署沿用现有内部 UAT 的 `APP_ENV=development`，无需新增配置或表结构迁移。如果部署指向其他 PG，需在该库配置实际用户所需的权限。发布后用已授权的实际测试账号替换示例邮箱，验证其权限对应的页面、刷新行为及未配置邮箱被拒绝。
 
@@ -17,7 +17,7 @@
 服务器修改 `/opt/shell-forecast/deploy/.env` 中的一个配置：
 
 ```dotenv
-# true：允许手工输入邮箱登录；false：仅接收帆软传入的 MD5。
+# true：显示邮箱和密码表单；false：仅接收帆软传入的 MD5。
 VITE_LOGIN_EMAIL_EDITABLE=true
 ```
 
@@ -28,6 +28,6 @@ cd /opt/shell-forecast
 sudo bash deploy/deploy.sh --port 18080
 ```
 
-本机开发使用 `frontend/.env.local` 中的同名配置并重启 Vite。两种模式均支持帆软带入 MD5 后自动校验并进入工作台；手工输入仅在提交时建立该标签页身份，后端继续检查用户权限。测试完成后把配置改回 `false` 并重新部署。
+在服务器私有 `deploy/settings.toml` 的活动配置段中设置 `manual_login_password`（管理员共享密码）及 `manual_login_signing_key`（独立随机密钥，至少 32 字节），再随应用发布或重启生效。任一项未配置时手工登录拒绝请求。OnePage 的 MD5 入口继续使用现有配置。独立 Portal JWT 入口保持原有认证方式。
 
 本版已移除旧右侧 Data Agent 嵌入模块；本文保留的邮箱登录和 Portal 认证不受影响。

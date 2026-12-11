@@ -26,7 +26,13 @@ def register_exception_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(RequestValidationError)
-    async def validation_exception_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    async def validation_exception_handler(
+        request: Request, exc: RequestValidationError,
+    ) -> JSONResponse:
+        if request.url.path.endswith("/workbench/manual-login"):
+            return JSONResponse(
+                status_code=422, content=_error_payload(422, "请输入有效的邮箱和密码。"),
+            )
         return JSONResponse(
             status_code=422,
             content=_error_payload(

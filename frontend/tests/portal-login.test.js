@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { acceptPortalEmail, DEV_EMAIL_KEY, getDevelopmentEmail, setDevelopmentEmail, workspace } from "../src/workbench/api.js";
+import { acceptPortalEmail, DEV_EMAIL_KEY, getDevelopmentEmail, manualLogin, setDevelopmentEmail, workspace } from "../src/workbench/api.js";
 
 function navigate(query) {
   const windowMock = {
@@ -89,14 +89,17 @@ describe("FineReport Portal email handoff", () => {
     expect(getDevelopmentEmail()).toBe("");
   });
 
-  it("keeps manually submitted email login available", async () => {
+  it("uses the server session for manually submitted email and password", async () => {
     navigate("");
-    setDevelopmentEmail("owner@example.test");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-      ok: true, status: 200, json: async () => ({ code: 200, data: {} }),
+      ok: true, status: 200, json: async () => ({ code: 200, data: { sessionToken: "test-token" } }),
     }));
+    const { sessionToken } = await manualLogin("owner@example.test", "test-password");
+    setDevelopmentEmail("owner@example.test", sessionToken);
     await workspace();
-    expect(fetch.mock.calls[0][1].headers["X-User-Email"]).toBe("owner@example.test");
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ email: "owner@example.test", password: "test-password" });
+    expect(fetch.mock.calls[1][1].headers.Authorization).toBe("Bearer test-token");
+    expect(fetch.mock.calls[1][1].headers).not.toHaveProperty("X-User-Email");
   });
 
   it("surfaces the API denial for an unmapped digest", async () => {

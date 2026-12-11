@@ -2,10 +2,16 @@ import re
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from app.core.resource_access import RESOURCE_TYPES, SECTORS, canonical_resource_key
 from app.schemas.dto.organization_catalog import OrganizationCatalog
+
+
+class ManualLoginDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(min_length=1, max_length=254)
+    password: SecretStr = Field(min_length=1, max_length=1024)
 
 
 class AdminUserProjectRemovalDTO(BaseModel):

@@ -9,11 +9,14 @@ import httpx
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
+from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.controllers.workbench_controller import router
+from app.controllers.workbench_controller import manual_auth_router, router
+from app.core.exception_handlers import register_exception_handlers
 from app.db.session import get_db_session
+from app.dependencies import workbench_user
 from app.models.do.budget import BudgetDO
 from app.models.do.distributor_history import distributor_sellin_resource_history
 from app.models.do.workspace import BudgetChangeLogDO, UserPermissionDO, WorkspaceConfigDO
@@ -49,7 +52,9 @@ async def api():
     await seed.commit()
     await seed.close()
     app = FastAPI()
+    register_exception_handlers(app)
     app.include_router(router, prefix="/api/v1/workbench")
+    app.include_router(manual_auth_router, prefix="/api/v1/workbench")
 
     async def database():
         async with AsyncSession(engine, expire_on_commit=False) as session:
@@ -65,6 +70,32 @@ async def api():
 
 def headers(email="a@example.com"):
     return {"X-User-Email": email}
+
+
+@pytest.mark.asyncio
+async def test_manual_login_requires_password_but_existing_md5_handoff_remains(api, monkeypatch):
+    client, _ = api
+    password = "synthetic-test-password"
+    settings = workbench_user.get_settings().model_copy(update={
+        "app_env": "development",
+        "manual_login_password": SecretStr(password),
+        "manual_login_signing_key": SecretStr("test-signing-key-" * 3),
+    })
+    monkeypatch.setattr(workbench_user, "get_settings", lambda: settings)
+    email = "admin@example.com"
+    digest = md5(email.encode(), usedforsecurity=False).hexdigest()
+    handoff = await client.get("identity", headers=headers(digest))
+    assert handoff.status_code == 200
+    assert (await client.get("identity", headers=headers(email))).status_code == 401
+    missing = await client.post("manual-login", json={"email": email})
+    assert missing.status_code == 422
+    denied = await client.post("manual-login", json={"email": email, "password": "wrong"})
+    assert denied.status_code == 401
+    login = await client.post("manual-login", json={"email": email, "password": password})
+    assert login.status_code == 200 and login.headers["cache-control"] == "no-store"
+    session_headers = {"Authorization": "Bearer " + login.json()["data"]["sessionToken"]}
+    identity = await client.get("identity", headers=session_headers)
+    assert identity.json()["data"] == handoff.json()["data"]
 
 
 @pytest.mark.asyncio
