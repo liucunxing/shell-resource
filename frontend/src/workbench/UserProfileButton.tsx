@@ -84,14 +84,7 @@ export function UserProfileDetails({
       </dl>
       <div className="user-profile-contact">
         如需帮助，请联系管理员：
-        {identity.adminContacts?.length
-          ? identity.adminContacts
-              .map(
-                (contact) =>
-                  `${contact.name}${contact.email ? `（${contact.email}）` : "（邮箱未配置）"}`,
-              )
-              .join("、")
-          : "管理员联系方式尚未配置"}
+        Wang Michael（michael.wang2@shell.com）
       </div>
     </>
   );

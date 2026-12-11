@@ -47,12 +47,12 @@ describe("V20 user profile", () => {
       role: "admin", affiliation_department: "CAPEX",
     }))["所属部门"]).toBe("CAPEX");
   });
-  it("shows configured contacts, escapes account text and preserves missing states", () => {
+  it("shows the designated contact and preserves missing department state", () => {
     const missing = renderToStaticMarkup(
       <UserProfileDetails identity={{ role: "owner" }} />,
     );
     expect(missing).toContain('class="user-profile-empty-department"><dt>所属部门</dt><dd>-</dd>');
-    expect(missing).toContain("管理员联系方式尚未配置");
+    expect(missing).toContain("Wang Michael（michael.wang2@shell.com）");
     const rendered = renderToStaticMarkup(
       <UserProfileDetails
         identity={{
@@ -61,7 +61,8 @@ describe("V20 user profile", () => {
         }}
       />,
     );
-    expect(rendered).toContain("&lt;Admin&gt;（admin@example.test）");
+    expect(rendered).toContain("Wang Michael（michael.wang2@shell.com）");
+    expect(rendered).not.toContain("admin@example.test");
   });
   it("exposes an accessible dialog trigger rather than a static avatar", () => {
     const rendered = renderToStaticMarkup(
