@@ -134,6 +134,7 @@ async def get_product_history(
     budget_id: int,
     session: Annotated[AsyncSession, Depends(get_db_session)],
     user: Annotated[WorkbenchUser, Depends(get_effective_workbench_user)],
+    dealer_id: Annotated[list[str] | None, Query()] = None,
 ) -> ApiResponse[list[dict]]:
     budget = await _workspace_service(session, user)._scoped_budget(budget_id, writable=False)
     if user.dealer_sectors is not None and budget.sector not in user.dealer_sectors:
@@ -142,11 +143,18 @@ async def get_product_history(
         return success([])
     repository = ReferenceRepository(session)
     directory = await repository.list_directory(sectors=(budget.sector,))
+    selected = set(dealer_id or [])
+    if not selected:
+        return success([])
+    active = [dealer for dealer in directory
+              if distributor_status(dealer["distributor_status"]) == "active"]
+    selected_codes = {str(dealer["distributor_code"]) for dealer in active
+                      if dealer_identity(dealer) in selected}
     identities: dict[str, str] = {}
-    for dealer in directory:
-        if distributor_status(dealer["distributor_status"]) != "active":
-            continue
+    for dealer in active:
         code = str(dealer["distributor_code"])
+        if code not in selected_codes:
+            continue
         identity = dealer_identity(dealer)
         if code in identities and identities[code] != identity:
             raise HTTPException(409, "经销商编码存在多个业务身份，无法安全计算产品层级占比")
@@ -156,7 +164,7 @@ async def get_product_history(
     for row in rows:
         item = dict(row)
         matched_identity = identities.get(str(item["distributor_code"]))
-        if matched_identity is None:
+        if matched_identity not in selected:
             continue
         item["dealerId"] = matched_identity
         for field in ("volume_2025", "c3_2025", "volume_2026", "c3_2026"):

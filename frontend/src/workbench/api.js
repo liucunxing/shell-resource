@@ -130,7 +130,15 @@ export const reviewDepartment = (versionId, action, value) => request(
 );
 export const distributors = () => request("/distributors");
 export const getDraft = (id) => request(`/initiatives/${encodeURIComponent(id)}/draft`);
-export const productHistory = (id) => request(`/initiatives/${encodeURIComponent(id)}/product-history`);
+export const productHistory = async (id, dealerIds) => {
+  const batches = [];
+  for (let start = 0; start < dealerIds.length; start += 40) {
+    const params = new URLSearchParams();
+    dealerIds.slice(start, start + 40).forEach((dealerId) => params.append("dealer_id", dealerId));
+    batches.push(request(`/initiatives/${encodeURIComponent(id)}/product-history?${params}`));
+  }
+  return (await Promise.all(batches)).flat();
+};
 export const saveDraft = (id, item, expectedRevision = item.revision) =>
   request(`/initiatives/${encodeURIComponent(id)}/draft`, {
     method: "PUT",

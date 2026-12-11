@@ -475,13 +475,14 @@ function EditorContent({
   );
   const previousAcknowledgement = useRef(acknowledgementFingerprint);
   const trial = restoredTrial(i);
+  const productDealerIds = JSON.stringify((i?.rows || []).map((row) => String(row.dealerId)).sort());
   const [detail, setDetail] = useState(null);
   const [modal, setModal] = useState(null),
     [historyMetric, setHistoryMetric] = useState(() => trial?.metric === "vol" ? "vol" : "c3"),
     [historyPeriod, setHistoryPeriod] = useState(() => trial?.period || "2025"),
     [dimension, setDimension] = useState(() => trial?.dimension || "total"),
     [dimensionValues, setDimensionValues] = useState(() => trial?.dimensionValues || []),
-    [productRows, setProductRows] = useState(null),
+    [productResult, setProductResult] = useState(null),
     [productError, setProductError] = useState(""),
     [activeStep, setActiveStep] = useState(() => restoredEditorStep(identity, state.planningVersion?.id, i, editable)),
     [balanceIds, setBalanceIds] = useState([]),
@@ -507,21 +508,24 @@ function EditorContent({
   const trialMatches = (trial?.metric === "equal" || trial?.period === historyPeriod) && (trial?.dimension || "total") === dimension &&
     JSON.stringify([...(trial?.dimensionValues || [])].sort()) === JSON.stringify([...dimensionValues].sort());
   const appliedTrial = trialMatches ? trial.metric : null;
+  const productRows = productResult?.key === productDealerIds ? productResult.rows : null;
   useEffect(() => {
     if (dimension === "total" || !apiMode) return undefined;
     let current = true;
-    setProductRows(null);
+    setProductResult(null);
     setProductError("");
-    productHistory(initiativeId).then((rows) => {
-      if (current) setProductRows(rows);
+    productHistory(initiativeId, JSON.parse(productDealerIds)).then((rows) => {
+      if (current) setProductResult({ key: productDealerIds, rows });
     }).catch((error) => {
       if (current) setProductError(error.message || "产品层级历史数据加载失败");
     });
     return () => { current = false; };
-  }, [dimension, apiMode, initiativeId]);
+  }, [dimension, apiMode, initiativeId, productDealerIds]);
   useEffect(() => {
-    if (dimension !== "dpf1" || !productRows) return;
-    const valid = new Set(availableDpf1(productRows, historyPeriod === "2025" ? "2025" : "2026", (i?.rows || []).map((row) => row.dealerId)));
+    if (dimension === "total" || !productRows) return;
+    const valid = new Set(dimension === "dpf1"
+      ? availableDpf1(productRows, historyPeriod === "2025" ? "2025" : "2026", (i?.rows || []).map((row) => row.dealerId))
+      : availableOilLevels(productRows));
     setDimensionValues((current) => {
       const next = current.filter((value) => valid.has(value));
       return next.length === current.length ? current : next;
