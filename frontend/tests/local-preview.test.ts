@@ -161,12 +161,12 @@ describe("synthetic local preview direct entry", () => {
     expect(getLocalPreviewConfig()).toBeNull();
     expect(getLocalPreviewEmail()).toBe("");
   });
-  it("requires injected config on localhost and keeps ordinary direct-entry login", () => {
+  it("requires injected config on localhost and clears obsolete direct-entry credentials", () => {
     browser("http://localhost:8019/", null);
     values.set(DEV_EMAIL_KEY, "old@example.com");
     acceptPortalEmail();
     expect(getLocalPreviewConfig()).toBeNull();
-    expect(getDevelopmentEmail()).toBe("old@example.com");
+    expect(getDevelopmentEmail()).toBe("");
   });
   it("rejects malformed and real-account configs and ignores stale selection", () => {
     browser("http://127.0.0.1:8019/", {

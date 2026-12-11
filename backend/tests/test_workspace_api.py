@@ -91,6 +91,7 @@ async def test_manual_login_requires_password_but_existing_md5_handoff_remains(a
     assert missing.status_code == 422
     denied = await client.post("manual-login", json={"email": email, "password": "wrong"})
     assert denied.status_code == 401
+    assert denied.json()["msg"] == "密码不正确。"
     login = await client.post("manual-login", json={"email": email, "password": password})
     assert login.status_code == 200 and login.headers["cache-control"] == "no-store"
     session_headers = {"Authorization": "Bearer " + login.json()["data"]["sessionToken"]}

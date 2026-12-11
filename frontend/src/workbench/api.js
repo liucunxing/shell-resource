@@ -6,6 +6,7 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL || "/api/v1/workbench").repl
 const planningYear = Number(import.meta.env.VITE_PLANNING_YEAR || 2027);
 export const DEV_EMAIL_KEY = "shell-resource-dev-email";
 const MANUAL_SESSION_KEY = "shell-resource-manual-session";
+const ONEPAGE_EMAIL_DIGEST = /^[0-9a-f]{32}$/i;
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -40,10 +41,17 @@ export function acceptPortalEmail() {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
   const entries = [...url.searchParams].filter(([key]) => key.trim() === "user_email");
-  if (!entries.length) return;
+  if (!entries.length) {
+    const storedEmail = getDevelopmentEmail();
+    if (storedEmail && !ONEPAGE_EMAIL_DIGEST.test(storedEmail) &&
+        !globalThis.sessionStorage?.getItem(MANUAL_SESSION_KEY)) {
+      setDevelopmentEmail("");
+    }
+    return;
+  }
   const email = entries.length === 1 ? entries[0][1].trim().toLowerCase() : "";
   // An invalid handoff must never fall back to a previously logged-in account.
-  const valid = /^[0-9a-f]{32}$/.test(email);
+  const valid = ONEPAGE_EMAIL_DIGEST.test(email);
   setDevelopmentEmail(valid ? email : "");
   for (const [key] of entries) url.searchParams.delete(key);
   window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);

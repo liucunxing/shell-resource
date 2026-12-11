@@ -54,12 +54,19 @@ describe("FineReport Portal email handoff", () => {
 
   it("restores the saved email on refresh and clears it on logout", () => {
     const browser = navigate("?view=admin");
+    setDevelopmentEmail("old@example.com", "test-token");
     acceptPortalEmail();
     expect(getDevelopmentEmail()).toBe("old@example.com");
     setDevelopmentEmail("");
     acceptPortalEmail();
     expect(getDevelopmentEmail()).toBe("");
     expect(browser.history.replaceState).not.toHaveBeenCalled();
+  });
+
+  it("clears a saved plain email from before manual login required a password", () => {
+    navigate("");
+    acceptPortalEmail();
+    expect(getDevelopmentEmail()).toBe("");
   });
 
   it("isolates independently opened tabs even when the previous release saved a shared email", () => {

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const { effects, getDevelopmentEmail, workspace } = vi.hoisted(() => ({
+const { effects, getDevelopmentEmail, manualLogin, setDevelopmentEmail, workspace } = vi.hoisted(() => ({
   effects: [],
   getDevelopmentEmail: vi.fn(),
+  manualLogin: vi.fn(),
+  setDevelopmentEmail: vi.fn(),
   workspace: vi.fn(),
 }));
 
@@ -14,10 +16,13 @@ vi.mock("react", async (importOriginal) => ({
 vi.mock("../src/workbench/api.js", () => ({
   acceptPortalEmail: vi.fn(),
   getDevelopmentEmail,
+  manualLogin,
+  setDevelopmentEmail,
+  setPlanningVersion: vi.fn(),
   workspace,
 }));
 
-import { WorkbenchProvider } from "../src/workbench/WorkbenchContext.jsx";
+import { WorkbenchProvider, useWorkbench } from "../src/workbench/WorkbenchContext.jsx";
 
 beforeEach(() => {
   effects.length = 0;
@@ -39,5 +44,21 @@ describe("Portal startup permission check", () => {
     renderToStaticMarkup(<WorkbenchProvider><span /></WorkbenchProvider>);
     effects[0]();
     expect(workspace).not.toHaveBeenCalled();
+  });
+
+  it("exchanges form credentials for a session before opening the workbench", async () => {
+    let submit;
+    function LoginProbe() {
+      submit = useWorkbench().setDevelopmentEmail;
+      return null;
+    }
+    getDevelopmentEmail.mockReturnValue("owner@example.test");
+    manualLogin.mockResolvedValue({ sessionToken: "signed-test-token" });
+    renderToStaticMarkup(<WorkbenchProvider><LoginProbe /></WorkbenchProvider>);
+    await submit("owner@example.test", "test-password");
+
+    expect(manualLogin).toHaveBeenCalledWith("owner@example.test", "test-password");
+    expect(setDevelopmentEmail).toHaveBeenCalledWith("owner@example.test", "signed-test-token");
+    expect(workspace).toHaveBeenCalledOnce();
   });
 });

@@ -18,6 +18,7 @@ import { SECTORS } from "./domain/sectors.js";
 import E from "./domain/engine.js";
 import DATA from "./domain/demo-data.json";
 import * as api from "./api.js";
+import { getLocalPreviewConfig } from "./localPreview";
 import { isPortalEntry, logoutPortalSession } from "../portal/session";
 import { getPreviewEpoch, getPreviewUserEmail, setPreviewUserEmail } from "./userPreview";
 

@@ -122,11 +122,11 @@ async def authenticate_manual_login(session: AsyncSession, email: str, password:
     if settings.app_env == "production" or not expected or not key:
         raise HTTPException(503, "手工登录未启用，请从 OnePage 进入。")
     if not compare_digest(password.encode(), expected.get_secret_value().encode()):
-        raise HTTPException(401, "邮箱或密码不正确，或该账号未获授权。")
+        raise HTTPException(401, "密码不正确。")
     try:
         user = await resolve_workbench_permission(session, normalized_email(email.strip()))
     except (ValueError, HTTPException):
-        raise HTTPException(401, "邮箱或密码不正确，或该账号未获授权。") from None
+        raise HTTPException(401, "该邮箱未获授权或账号不可用。") from None
     return jwt.encode({"sub": user.email.strip().lower(), "aud": MANUAL_LOGIN_AUDIENCE,
                        "exp": int(time()) + MANUAL_LOGIN_TTL_SECONDS},
                       key, algorithm="HS256")
