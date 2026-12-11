@@ -29,7 +29,6 @@ from app.portal_embed.session import (
     fail,
     get_portal_workbench_user,
     revoke_session,
-    session_context,
     single_header,
 )
 from app.portal_embed.verifier import AssertionError, verify_assertion
@@ -212,9 +211,10 @@ def create_portal_app(settings: Settings) -> FastAPI:
         instance = single_header(request, "x-portal-instance")
         if not instance:
             raise fail(401, "SESSION_REQUIRED")
-        # Revoked local users may still destroy their existing receiver session.
-        current, _ = await session_context(request, db, instance)
+        current, _, user = await authenticate(request, db, instance)
         check_csrf(request, current)
+        if user.role != "admin":
+            raise fail(403, "RESOURCE_FORBIDDEN")
         await revoke_session(db, current)
         response = JSONResponse({"code": 200, "msg": "响应成功", "data": None})
         response.delete_cookie(

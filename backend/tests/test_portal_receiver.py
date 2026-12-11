@@ -275,9 +275,17 @@ async def test_session_fixation_multiinstance_account_switch_and_logout(harness)
         await harness.client.post(PREFIX + "/logout", headers={"X-Portal-Instance": third})
     ).status_code == 403
     logout = await harness.client.post(PREFIX + "/logout", headers=headers)
+    assert logout.status_code == 403
+    assert (await harness.client.get(PREFIX + "/api/context/" + third)).status_code == 200
+    harness.db.add(UserPermissionDO(id=5, email="admin@example.com", display_name="Admin",
+                                    role="admin", department=[], enabled=True))
+    await harness.db.commit()
+    _, admin_instance = await harness.login("admin@example.com", "admin")
+    admin_headers = await harness.headers(admin_instance)
+    logout = await harness.client.post(PREFIX + "/logout", headers=admin_headers)
     assert logout.status_code == 200
     assert "Max-Age=0" in logout.headers["set-cookie"]
-    assert (await harness.client.get(PREFIX + "/api/context/" + third)).status_code == 401
+    assert (await harness.client.get(PREFIX + "/api/context/" + admin_instance)).status_code == 401
     legacy = await harness.client.get(
         "/api/v1/workbench/workspace?planning_year=2027", headers={"X-User-Email": "a@example.com"}
     )
@@ -477,15 +485,14 @@ async def test_session_metadata_not_readable_via_legacy_cors_origin(harness):
 
 
 @pytest.mark.asyncio
-async def test_disabled_user_can_explicitly_logout_only_new_session(harness):
+async def test_disabled_user_cannot_logout(harness):
     _, instance = await harness.login()
     headers = await harness.headers(instance)
     user = await harness.db.get(UserPermissionDO, 1)
     user.enabled = False
     await harness.db.commit()
     response = await harness.client.post(PREFIX + "/logout", headers=headers)
-    assert response.status_code == 200
-    assert "Max-Age=0" in response.headers["set-cookie"]
+    assert response.status_code == 403
 
 
 @pytest.mark.asyncio

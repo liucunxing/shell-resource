@@ -231,7 +231,7 @@ export default function WorkbenchApp() {
               <Suspense fallback={<Button variant="ghost" disabled aria-label="正在加载用户信息">…</Button>}>
                 <UserProfileButton key={identity.email || identity.key} identity={identity} />
               </Suspense>
-              {apiMode && !localPreview && (
+              {apiMode && !localPreview && identity.role === "admin" && (
                 <Button
                   variant="ghost"
                   size="sm"
