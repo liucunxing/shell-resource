@@ -137,8 +137,6 @@ class AdminUserDTO(BaseModel):
     def valid_department(self) -> "AdminUserDTO":
         if bool(self.affiliation_sector) != bool(self.affiliation_department):
             raise ValueError("所属 Sector 和 Department 须成对填写")
-        if self.role == "admin" and not self.affiliation_department:
-            raise ValueError("系统管理员必须选择所属 Sector 和 Department")
         if self.role in {"owner", "lead"} and not self.department:
             raise ValueError("Owner 和部门负责人必须填写部门")
         if self.role in {"management", "admin"} and self.department:

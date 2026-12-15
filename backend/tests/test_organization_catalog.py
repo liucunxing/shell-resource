@@ -103,9 +103,9 @@ def test_rejects_ambiguous_or_invalid_department_keys(rows):
 
 
 def test_new_department_does_not_grant_historical_expense_columns():
-    identity = {"role": "admin", "affiliation_sector": "PCMO", "affiliation_department": "NEW"}
+    identity = {"role": "owner", "department": ["NEW"]}
     assert historical_resource_access(identity, {"NEW": ["MRD"]}) == {
-        "source": "department", "resources": [],
+        "source": "authorized-departments", "resources": [],
     }
 
 @pytest.mark.asyncio

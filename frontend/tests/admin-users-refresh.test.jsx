@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const harness = vi.hoisted(() => ({ slots: [], cursor: 0, effects: [], context: {},
-  list: vi.fn(), update: vi.fn(), remove: vi.fn() }));
+  list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() }));
 vi.mock("react", async (original) => ({
   ...(await original()),
   useRef(initial) { return (harness.slots[harness.cursor++] ??= { current: initial }); },
@@ -25,6 +25,7 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("../src/workbench/WorkbenchContext.jsx", () => ({ useWorkbench: () => harness.context }));
 vi.mock("../src/workbench/api.js", () => ({
+  createAdminUser: (...args) => harness.create(...args),
   listAdminUsers: (...args) => harness.list(...args),
   updateAdminUser: (...args) => harness.update(...args),
   removeUserProjects: (...args) => harness.remove(...args),
@@ -51,8 +52,41 @@ beforeEach(() => {
   harness.context = { identity: { role: "admin", email: "admin@example.test" }, state: { initiatives: [] }, data: {},
     roles: [], loading: false, notify: vi.fn(), refresh: vi.fn() };
   harness.list.mockReset().mockResolvedValue({ items: [user], total: 1, lead_sectors_by_department: { MKT: ["B2B"] } });
+  harness.create.mockReset().mockResolvedValue({});
   harness.update.mockReset().mockResolvedValue(user);
   harness.remove.mockReset().mockResolvedValue({ items: [{id: 1}, {id: 2}], snapshot: "abc", version: { id: "202702", revision: 6 } });
+});
+
+it("creates an admin with only account details after switching from Owner", async () => {
+  render(); await flush();
+  find(render(), node => node.props?.children === "＋ 新增用户").props.onClick();
+  const dialog = () => find(render(), node => node.props?.title === "新增人员");
+  const field = name => find(dialog(), node => node.props?.["aria-label"] === name);
+  field("邮箱").props.onChange({ target: { value: "new@example.test" } });
+  field("姓名").props.onChange({ target: { value: "New" } });
+  field("角色").props.onChange({ target: { value: "admin" } });
+  expect(field("所属 Sector")).toBeFalsy();
+  expect(field("所属 Department")).toBeFalsy();
+  await dialog().props.onConfirm();
+  expect(harness.create).toHaveBeenCalledWith({
+    email: "new@example.test", display_name: "New", role: "admin", enabled: true,
+    sector: [], department: [], affiliation_sector: null, affiliation_department: null,
+    history_resources: null,
+  });
+});
+
+it("preserves legacy metadata when editing an administrator without showing expense restrictions", async () => {
+  const admin = { ...user, role: "admin", department: [], sector: [], history_resources: [] };
+  harness.list.mockResolvedValue({ items: [admin], total: 1 });
+  render(); await flush();
+  expect(find(render(), node => node.props?.children === "全部历史费用")).toBeTruthy();
+  find(render(), node => node.props?.children === "编辑").props.onClick();
+  const dialog = find(render(), node => node.props?.title === "修改人员");
+  expect(find(dialog, node => node.props?.["aria-label"] === "所属 Department")).toBeFalsy();
+  await dialog.props.onConfirm();
+  expect(harness.update).toHaveBeenCalledWith(admin.id, expect.objectContaining({
+    affiliation_sector: "B2B", affiliation_department: "MKT", history_resources: [],
+  }));
 });
 
 it("coalesces the user list reload until the saved workspace permissions finish refreshing", async () => {
