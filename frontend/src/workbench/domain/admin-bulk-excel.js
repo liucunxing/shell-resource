@@ -104,10 +104,10 @@ export function parseAdminRows(kind, rows, context = {}) {
         fail("角色必须为 owner、lead、management 或 admin");
       if (!validEnabled(active)) fail("启用列须填启用/停用");
       if (
-        (role === "admin" || homeSector || homeDepartment) &&
+        (homeSector || homeDepartment) &&
         (!SECTORS.includes(homeSector) || !departments.has(homeDepartment.toLowerCase()))
       )
-        fail("所属Sector和所属部门必须使用模板枚举");
+        fail("所属Sector和所属部门请同时留空或按模板枚举成对填写");
       if (
         user.department.some((item) => !departments.has(item.toLowerCase())) ||
         user.sector.some((item) => !SECTORS.includes(item))
@@ -126,7 +126,7 @@ export function parseAdminRows(kind, rows, context = {}) {
         role === "admin" &&
         (user.department.length || user.sector.length)
       )
-        fail("管理员的授权部门/Sector请留空；所属组织仍必填");
+        fail("管理员的授权部门/Sector请留空");
       if (user.history_resources?.some((item) => !HISTORY_RESOURCES.includes(item)))
         fail("历史费用权限包含未知资源大类");
       if (seen.has(user.email)) fail("文件中登录邮箱重复");
@@ -283,15 +283,15 @@ export async function exportWorkbook(kind, context = {}) {
     ],
     [
       "所属组织",
-      "仅系统管理员必填所属组织。管理层仅填1–4条授权Sector；Owner和部门负责人按授权部门查看历史费用。",
+      "系统管理员无需填写所属组织，授权部门和授权Sector请留空。管理层仅填1–4条授权Sector；Owner和部门负责人按授权部门查看历史费用。",
     ],
     [
       "历史费用权限",
-      "仅系统管理员使用。默认/空白=按所属部门；无=不显示费用明细；或填写资源大类（逗号分隔），不能超出所属部门上限。",
+      "此列仅兼容旧模板，请留空。系统管理员可查看全部历史费用明细，旧配置不限制权限。",
     ],
     [
       "已有项目用户",
-      "已有Initiative的用户不能通过导入修改姓名、邮箱、角色、启用状态或Sector；仅允许符合既有项目约束的授权部门、所属组织与费用权限调整。",
+      "已有Initiative的用户不能通过导入修改姓名、邮箱、角色、启用状态或Sector；仅允许符合既有项目约束的授权部门和所属组织调整。",
     ],
     ["预算", "非负整数元，不能填万元或小数。不导入经销商分配明细。"],
     [

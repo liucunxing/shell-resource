@@ -26,12 +26,12 @@
 .user-editor-account, .user-editor-pair { display: grid; gap: 10px 16px; align-items: start; }
 .user-editor-account { grid-template-columns: 1.4fr 1fr 1fr; }
 .user-editor-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.user-editor .user-enabled-field, .user-editor-fees label { display: flex; align-items: center; gap: 8px; }
+.user-editor .user-enabled-field { display: flex; align-items: center; gap: 8px; }
 .user-editor small { color: #556776; font-size: 12px; line-height: 1.5; font-weight: 400; }
 .user-editor .note-box { margin: 8px 0 0; padding: 6px 10px; background: #f4f6f7; border: 0; }
 .user-editor .sector-choice-group { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; }
 .user-editor .sector-choice { min-width: 0; height: 30px; padding: 3px 10px; }
-.user-editor-projects, .user-editor-fees { display: grid; gap: 6px; margin-top: 12px; }
+.user-editor-projects { display: grid; gap: 6px; margin-top: 12px; }
 .user-editor-project-heading { display: flex; gap: 8px; align-items: baseline; }
 .user-editor-projects details { min-width: 0; border: 1px solid #becbd4; border-radius: 6px; }
 .user-editor-projects summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; cursor: pointer; }

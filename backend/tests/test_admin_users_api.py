@@ -182,6 +182,28 @@ async def test_bulk_users_import_preview_auth_and_atomic_failure(api):
 
 
 @pytest.mark.asyncio
+async def test_admin_create_edit_and_import_without_organization(api):
+    client, _ = api
+    body = {"email": "new-admin@example.com", "display_name": "Admin", "role": "admin"}
+    created = await client.post("admin/users", headers=headers(), json=body)
+    assert created.status_code == 200, created.text
+    user = created.json()["data"]
+    assert user["department"] == user["sector"] == []
+    assert user["affiliation_sector"] is user["affiliation_department"] is None
+    edited = await client.put(f"admin/users/{user['id']}", headers=headers(),
+                              json={**body, "display_name": "Edited"})
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["data"]["display_name"] == "Edited"
+    listed = (await client.get("admin/users", headers=headers())).json()["data"]
+    imported = await client.post("admin/users/import", headers=headers(), json={
+        "expected_revision": listed["revision"], "preview": False,
+        "items": [{**body, "email": "import-admin@example.com"}],
+    })
+    assert imported.status_code == 200, imported.text
+    assert imported.json()["data"]["created"] == 1
+
+
+@pytest.mark.asyncio
 async def test_create_search_edit_disable_and_delete_user(api):
     client, _ = api
     created = await client.post("admin/users", headers=headers(), json=payload())
