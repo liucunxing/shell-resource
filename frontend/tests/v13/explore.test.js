@@ -274,8 +274,9 @@ vitestTest(
           [true, true, false],
         );
         assert.equal(m.periods[2].label, "2026 YTD");
-        assert.equal(m.allResources, identity.role === "management");
-        const labels = identity.role === "management"
+        const unrestricted = ["admin", "management"].includes(identity.role);
+        assert.equal(m.allResources, unrestricted);
+        const labels = unrestricted
           ? ["2025 MRD (K$)", "2025 SP&A (K$)", "2025 ICE Rebate (K$)", "2025 Capex (K$)"]
           : identity.affiliation_department === "MKT"
             ? ["2025 MRD (K$)", "2025 SP&A (K$)"]

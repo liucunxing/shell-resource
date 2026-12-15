@@ -88,10 +88,15 @@ async def test_authorized_department_union_controls_expenses_without_expanding_b
                 assert row["history"]["restrictedResources2025"] == ["Capex"]
                 assert "yield" in row["history"]
                 assert "totalInvestment2025" in row["history"]
-        # A missing home affiliation denies detail even for a privileged role.
-        missing = replace(user("admin"), affiliation_department=None)
+        missing = replace(user("admin"), affiliation_department=None, affiliation_sector=None,
+                          sectors=(), history_resources=())
         ws = await WorkspaceService(session, missing).get_workspace(2027)
-        assert ws["data"]["dealers"][0]["history"]["resources2025"] == {}
+        expected = {"MRD", "SP&A", "ICE Rebate", "Capex"}
+        assert set(ws["identity"]["historyExpenseResources"]) == expected
+        assert {row["id"] for row in ws["data"]["dealers"]} == {"d1", "d2", "d3"}
+        for row in ws["data"]["dealers"]:
+            assert set(row["history"]["resources2025"]) == expected
+            assert set(row["history"]["resources2026Ytd"]) == expected
         with pytest.raises(HTTPException) as error:
             await AdminService(session, user("lead", ("MKT",))).update_config(
                 AdminConfigDTO(expected_revision=1, departmentResources={})
@@ -135,7 +140,9 @@ async def test_department_history_permissions_apply_to_both_years_and_refresh_id
                 assert history["totalInvestment2026Ytd"] == 100
                 assert history["yield"] == 0.5
 
-        assert (await admin.identity())["historyExpenseResources"] == ["MRD", "SP&A"]
+        assert (await admin.identity())["historyExpenseResources"] == [
+            "MRD", "SP&A", "ICE Rebate", "Capex",
+        ]
         manager = WorkspaceService(session, user("management"))
         assert (await manager.identity())["historyExpenseResources"] == [
             "MRD", "SP&A", "ICE Rebate", "Capex",

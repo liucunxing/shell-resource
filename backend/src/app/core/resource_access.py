@@ -47,12 +47,14 @@ def historical_resource_access(
     reference: Mapping[str, Any] | None = None,
 ) -> dict:
     """Resolve expense columns within the caller's independently enforced business scope."""
-    del role_resources
+    del department_resources, role_resources
 
     def value(name: str) -> Any:
         return user.get(name) if isinstance(user, Mapping) else getattr(user, name, None)
 
     role = value("role")
+    if role == "admin":
+        return {"source": "admin", "resources": list(RESOURCE_TYPES)}
     if role == "management":
         sectors = value("sectors") if value("sectors") is not None else value("sector")
         resources = list(RESOURCE_TYPES) if valid_management_sectors(sectors) else []
@@ -69,27 +71,7 @@ def historical_resource_access(
             "resources": [field for field in RESOURCE_TYPES if field in visible],
         }
 
-    sector, department = value("affiliation_sector"), value("affiliation_department")
-    # Administrators retain their affiliation-based ceiling and existing personal restrictions.
-    limits = default_department_resources()
-    if sector not in SECTORS or not isinstance(department, str) or not department:
-        return {"source": "missing-department", "resources": []}
-    ceiling = limits.get(department, [])
-    mapping = department_resources if department_resources is not None else limits
-    configured = mapping.get(f"{sector}|{department}", mapping.get(department, ceiling))
-    resources = (
-        [key for key in ceiling if key in configured]
-        if isinstance(configured, (list, tuple)) else []
-    )
-    source = "department"
-    override = value("history_resources")
-    if override is not None:
-        source = "user"
-        resources = (
-            [key for key in resources if key in override]
-            if isinstance(override, (list, tuple)) else []
-        )
-    return {"source": source, "resources": [key for key in RESOURCE_TYPES if key in resources]}
+    return {"source": "missing-department", "resources": []}
 
 
 def validate_submission_reasons(reasons: list[dict], rows: list) -> None:

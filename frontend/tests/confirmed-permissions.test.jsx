@@ -98,17 +98,17 @@ it.each(["owner", "lead"])("%s history and CSV follow configured grants for both
   expect(apiView.rows[0].totalInvestment2025).toBe(4);
 });
 
-it("expense exports fail closed for missing affiliation and honor overrides without inventing API fields", () => {
+it("admin exports include all expenses despite legacy limits without inventing API fields", () => {
   const state = shared.context.state;
   state.departmentResources = { MKT: ["MRD"], "PCMO|MKT": ["SP&A"] };
   const home = { role: "admin", affiliation_sector: "PCMO", affiliation_department: "MKT" };
   const columns = identity => X.rawData(state, identity, D, "history").columns
     .filter(column => column.key.startsWith("resource_")).map(column => column.key);
-  expect(columns({ role: "admin" })).toEqual([]);
-  expect(columns(home)).toEqual(["resource_SP&A"]);
-  expect(columns({ ...home, history_resources: [] })).toEqual([]);
-  expect(columns({ ...home, history_resources: ["Capex"] })).toEqual([]);
-  expect(columns({ ...home, history_resources: ["SP&A", "MRD"] })).toEqual(["resource_SP&A"]);
+  const all = ["resource_MRD", "resource_SP&A", "resource_ICE Rebate", "resource_Capex"];
+  expect(columns({ role: "admin" })).toEqual(all);
+  expect(columns(home)).toEqual(all);
+  expect(columns({ ...home, history_resources: [] })).toEqual(all);
+  expect(columns({ ...home, history_resources: ["Capex"] })).toEqual(all);
   state.scenario = "api";
   const data = { ...D, dealers: [{ id: "PUBLIC", history: { resources2025: {}, totalInvestment2025: 100000 } }] };
   const model = X.rawData(state, { ...home, history_resources: ["Capex"] }, data, "history");
