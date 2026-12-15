@@ -44,12 +44,13 @@ def test_business_departments_define_expense_union(role):
     assert historical_resource_access(replace(user, department=[]))["resources"] == []
 
 
-def test_admin_retains_existing_department_ceiling_and_individual_restrictions():
-    admin = person("admin")
-    assert historical_resource_access(admin, {"MKT": ["Capex", "MRD"]})["resources"] == ["MRD"]
-    assert historical_resource_access(replace(admin, history_resources=()))["resources"] == []
-    missing = replace(admin, affiliation_department=None)
-    assert historical_resource_access(missing)["resources"] == []
+def test_admin_has_all_expenses_regardless_of_legacy_restrictions():
+    admin = person("admin", history_resources=())
+    for user in (admin, replace(admin, affiliation_sector=None, affiliation_department=None)):
+        assert historical_resource_access(user, {"MKT": []}, {"admin": []}) == {
+            "source": "admin", "resources": list(RESOURCE_TYPES),
+        }
+    assert historical_resource_access(replace(admin, role="unknown"))["resources"] == []
 
 
 @pytest.mark.parametrize("role", ["owner", "lead", "management", "admin"])
@@ -57,11 +58,9 @@ def test_user_changes_follow_role_authorization(role):
     body = dict(email="new@example.com", display_name="New", role=role,
                 department=["ICE"] if role in {"owner", "lead"} else [],
                 sector=["PCMO"] if role != "admin" else [])
-    if role == "admin":
-        with pytest.raises(ValidationError):
-            AdminUserDTO(**body)
-    else:
-        assert AdminUserDTO(**body).affiliation_department is None
+    assert AdminUserDTO(**body).affiliation_department is None
+    with pytest.raises(ValidationError, match="成对填写"):
+        AdminUserDTO(**body, affiliation_sector="PCMO")
     payload = AdminUserDTO(**body, affiliation_sector="b2b", affiliation_department="mkt")
     assert payload.department == body["department"]
     assert payload.sector == body["sector"]

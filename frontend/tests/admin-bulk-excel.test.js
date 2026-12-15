@@ -96,7 +96,17 @@ describe("administrator batch templates", () => {
     expect(parseAdminRows("users", [{ rowNumber: 2, cells: userCells }], context).items[0])
       .toMatchObject({ affiliation_department: "CHANNEL" });
   });
-  it("rejects duplicates, missing affiliation and invalid Owner scopes", () => {
+  it("allows administrators to leave organization and scope blank", () => {
+    const cells = [...user.slice(0, 2), "admin", "", "", "启用", "", "", ""];
+    const parse = () => parseAdminRows("users", [{ rowNumber: 2, cells }]);
+    expect(parse().items[0]).toMatchObject({
+      role: "admin", department: [], sector: [], affiliation_sector: null,
+      affiliation_department: null, history_resources: null,
+    });
+    cells[4] = "PCMO";
+    expect(parse().errors[0].message).toContain("请留空");
+  });
+  it("rejects duplicates, partial affiliation and invalid Owner scopes", () => {
     const row = { rowNumber: 2, cells: user };
     expect(parseAdminRows("users", [row]).items[0]).toMatchObject({
       role: "management",

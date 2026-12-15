@@ -33,12 +33,10 @@ import { useEffect, useRef, useState } from "react";
 import E from "../domain/engine.js";
 import * as api from "../api.js";
 import { useWorkbench } from "../WorkbenchContext.jsx";
-import { departmentExpenseLimit } from "../domain/history-permissions";
 import { SECTORS } from "../domain/sectors.js";
 import "./admin-users-v19.css";
 
 const PAGE_SIZE = 20;
-const HISTORY_RESOURCES = ["ICE Rebate", "MRD", "SP&A", "Capex"];
 const EMPTY_FILTERS = {
   email: "",
   name: "",
@@ -202,7 +200,6 @@ export function AdminUsersPanel() {
   } = useWorkbench();
   const catalog = state.organizationCatalog;
   const departmentName = key => catalogLabel(catalog, "departments", key);
-  const resourceName = key => catalogLabel(catalog, "resources", key);
   const opener = useRef(null);
   const [transfers, setTransfers] = useState({});
   const [draftFilters, setDraftFilters] = useState(EMPTY_FILTERS);
@@ -307,10 +304,6 @@ export function AdminUsersPanel() {
         setFormError("姓名不能为空。");
         return;
       }
-      if (form.role === "admin" && !hasValidAffiliation(form, catalog)) {
-        setFormError("系统管理员必须选择所属 Sector 和 Department。");
-        return;
-      }
       if (["owner", "lead"].includes(form.role) && !form.department.length) {
         setFormError("Owner 和部门负责人必须填写部门。");
         return;
@@ -356,14 +349,7 @@ export function AdminUsersPanel() {
           enabled: form.enabled,
           affiliation_sector: form.affiliation_sector || null,
           affiliation_department: form.affiliation_department || null,
-          history_resources:
-            form.history_resources == null
-              ? null
-              : form.history_resources.filter((resource) =>
-                  departmentExpenseLimit(form.affiliation_department).includes(
-                    resource,
-                  ),
-                ),
+          history_resources: form.history_resources,
         };
         if (dialog.kind === "edit" && Object.keys(transfers).length) {
           if (Object.values(transfers).some((email) => !email))
@@ -635,7 +621,7 @@ export function AdminUsersPanel() {
                       : user.role === "management"
                         ? user.sector?.length ? `${user.sector.join("、")} / 全部部门` : "业务线范围未配置"
                         : user.role === "admin"
-                          ? "系统配置"
+                          ? "全部业务线 / 全部部门"
                           : (user.sector || []).flatMap((sector) =>
                               E.departments(user).map((department) => (
                                 <Badge
@@ -689,13 +675,11 @@ export function AdminUsersPanel() {
                   <TableCell>
                     {hasValidAffiliation(user, catalog)
                       ? `${user.affiliation_sector} / ${departmentName(user.affiliation_department)}`
-                      : user.role === "admin" ? "待配置" : "—"}
+                      : "—"}
                     <small className="v19-user-permission-source">
                       {user.role === "management" ? "按授权业务线"
                         : ["owner", "lead"].includes(user.role) ? "按授权部门"
-                        : user.history_resources == null
-                        ? "沿用所属部门"
-                        : `用户单独配置：${user.history_resources.map(resourceName).join("、") || "全部隐藏"}`}
+                        : user.role === "admin" ? "全部历史费用" : "—"}
                     </small>
                   </TableCell>
                 </TableRow>
@@ -822,6 +806,7 @@ export function AdminUsersPanel() {
                       value={form.role}
                       onChange={(event) => {
                         setTransfers({});
+                        setFormError("");
                         setForm({
                           ...form,
                           role: event.target.value,
@@ -972,109 +957,6 @@ export function AdminUsersPanel() {
                   )}
                 </section>
               )}
-              {form.role === "admin" && <section>
-                <h3>所属组织与历史费用</h3>
-                <div className="user-editor-pair">
-                  <Label className="form-field">
-                    所属 Sector
-                    <NativeSelect
-                      required
-                      aria-label="所属 Sector"
-                      value={form.affiliation_sector}
-                      onChange={(event) =>
-                        setForm({
-                          ...form,
-                          affiliation_sector: event.target.value,
-                        })
-                      }
-                    >
-                      <NativeSelectOption value="">
-                        请选择 Sector
-                      </NativeSelectOption>
-                      {SECTORS.map((value) => (
-                        <NativeSelectOption key={value} value={value}>
-                          {value}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                  </Label>
-                  <Label className="form-field">
-                    所属 Department
-                    <NativeSelect
-                      required
-                      aria-label="所属 Department"
-                      value={form.affiliation_department}
-                      onChange={(event) =>
-                        setForm({
-                          ...form,
-                          affiliation_department: event.target.value,
-                        })
-                      }
-                    >
-                      <NativeSelectOption value="">
-                        请选择 Department
-                      </NativeSelectOption>
-                      {userDepartmentOptions(form.affiliation_department, catalog).map((value) => (
-                        <NativeSelectOption key={value} value={value}>
-                          {departmentName(value)}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                  </Label>
-                </div>
-                <div className="user-editor-fees">
-                  <Label>
-                    <Checkbox
-                      checked={form.history_resources !== null}
-                      onCheckedChange={(checked) =>
-                        setForm({
-                          ...form,
-                          history_resources: checked === true ? [] : null,
-                        })
-                      }
-                    />
-                    为此用户收窄可见费用列
-                  </Label>
-                  {form.history_resources !== null && (
-                    <div className="sector-choice-group">
-                      {HISTORY_RESOURCES.map((resource) => (
-                        <Label key={resource}>
-                          <Checkbox
-                            disabled={
-                              !hasValidAffiliation(form, catalog) ||
-                              !departmentExpenseLimit(
-                                form.affiliation_department,
-                              ).includes(resource)
-                            }
-                            checked={
-                              departmentExpenseLimit(
-                                form.affiliation_department,
-                              ).includes(resource) &&
-                              form.history_resources.includes(resource)
-                            }
-                            onCheckedChange={(checked) =>
-                              setForm({
-                                ...form,
-                                history_resources:
-                                  checked === true
-                                    ? [...form.history_resources, resource]
-                                    : form.history_resources.filter(
-                                        (item) => item !== resource,
-                                      ),
-                              })
-                            }
-                          />
-                          {resourceName(resource)}
-                        </Label>
-                      ))}
-                    </div>
-                  )}
-                  <small>
-                    勾选后仅显示选中的费用列，留空会隐藏全部明细。历史总额与
-                    Yield 仍可见。
-                  </small>
-                </div>
-              </section>}
             </div>
           )}
           {formError && (
