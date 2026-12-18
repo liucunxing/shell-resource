@@ -20,14 +20,6 @@ const amount = (text) =>
       .replaceAll(",", "")
       .match(/-?\d+(?:\.\d+)?/)?.[0] ?? NaN,
   );
-const wan = (value) =>
-  Number(
-    (value / 10000).toLocaleString("en-US", {
-      useGrouping: false,
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-    }),
-  );
 const step = (page, n) => tab(page, ["预算与预留", "经销商范围", "试算、微调与提交"][n - 1]);
 const moneyInputs = (page) => page.locator('input[aria-label$=" 分配金额"]');
 const readyEditor = (page) => page.locator('.v19-editor[aria-busy="false"]').waitFor();
@@ -48,6 +40,7 @@ async function goStep(page, n) {
     .waitFor();
   await readyEditor(page);
 }
+const workspaceVersions = new WeakMap();
 async function newSession(browser, baseURL, user) {
   const ctx = await browser.newContext({
     viewport: { width: 1440, height: 950 },
@@ -56,6 +49,11 @@ async function newSession(browser, baseURL, user) {
   try {
     const page = await ctx.newPage();
     page.setDefaultTimeout(6000);
+    // Owners now enter the active version without a visible version selector.
+    page.on("response", response => {
+      if (response.ok() && new URL(response.url()).pathname.endsWith("/workspace"))
+        workspaceVersions.set(page, response.json().then(body => body.data?.state?.currentVersionId).catch(() => null));
+    });
     await page.goto(baseURL, { waitUntil: "domcontentloaded" });
     const selector = page.getByRole("combobox", {
       name: "本地测试角色（合成数据）",
@@ -120,7 +118,7 @@ async function openProject(page, project, versionId) {
   await page.getByRole("heading", { name: project.name, exact: true, level: 1 }).waitFor();
   await readyEditor(page);
   verify(
-    (await page.locator(".v19-work-version").innerText()).includes(versionId),
+    String(await workspaceVersions.get(page)) === String(versionId),
     "工作台打开了其他版本。",
   );
 }
@@ -304,7 +302,6 @@ module.exports = {
   nav,
   scopeKey,
   amount,
-  wan,
   newSession,
   selectVersion,
   openProject,

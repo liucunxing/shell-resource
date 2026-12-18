@@ -313,7 +313,7 @@ async function runJourneys({
           await openProject(page, p, sandbox.versionId);
           await goStep(page, 3);
           verify(
-            (await page.getByText(/部门已提交；版本开放时/).count()) > 0,
+            (await page.getByText(/部门已提交，撤回后可恢复编辑/).count()) > 0,
             "部门确认后未显示锁定原因。",
           );
           verify(
