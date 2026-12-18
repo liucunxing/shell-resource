@@ -65,7 +65,7 @@ cd ../backend
 
 Owner 和管理员使用页面下载的 `.xlsx` 模板。导入后先预览校验与差异，确认才写入；取消不写入，有错误不能确认，过期预览需重新导入。Owner 模板限定当前 Initiative，管理员模板不能覆盖经销商分配和提交快照。
 
-Excel 解析与生成均在按需模块 Worker 内执行，ExcelJS 不进入 UI 主线程依赖图。`npm run check:bundle` 在构建后检查 UI 分包不超过 500 KB、ExcelJS 仅一份且只供 Worker 使用。不能提高阈值绕过检查；下载前保留 Portal 会话与模拟身份校验。
+Excel 模块使用 npm 别名 `exceljs`，固定到 DevExpress 维护的 `devextreme-exceljs-fork@6.0.0`（MIT，Node.js ≥ 22.21.1），避开原版浏览器包内嵌的 elliptic。Excel 解析与生成均在按需模块 Worker 内执行，ExcelJS 不进入 UI 主线程依赖图。`npm run check:bundle` 在构建后检查 UI 分包不超过 500 KB、ExcelJS 仅一份且只供 Worker 使用。不能提高阈值绕过检查；下载前保留 Portal 会话与模拟身份校验。
 
 ## 小 One 与外部数据
 
@@ -110,7 +110,7 @@ Cookie/CSP 与真实用户权限仍需真实部署浏览器验收。
 - `src/workbench/WorkbenchContext.jsx`、`api.js`：状态和请求；Portal 入口使用其独立会话请求封装。
 - `src/workbench/domain/`：领域计算、演示夹具与 Excel 适配。
 - `src/workbench/file-import.worker.js`：Excel Worker。
-- `prototypes/`：原型归档，随构建复制但不作为应用运行页面。
+- `prototypes/`：原型归档，仅保留在版本库，不随应用构建发布。
 
 历史 V19 的 289 项前端测试与浏览器结果记录在 [验收记录](../docs/V19_VALIDATION.md)。shadcn 改造后须重新运行检查并验证桌面/窄屏、输入、选择、弹窗取消和提交流程；历史通过不代表本次 UI 已验收。
 

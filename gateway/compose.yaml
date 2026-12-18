@@ -2,7 +2,7 @@ name: ${COMPOSE_PROJECT_NAME:-digitalshell-gateway}
 
 services:
   nginx:
-    image: ${GATEWAY_NGINX_IMAGE:-digitalshell-gateway:1.30.6-brotli1.2.1}
+    image: ${GATEWAY_NGINX_IMAGE:-digitalshell-gateway:1.31.11-sec-20261218}
     build:
       context: .
       dockerfile: Dockerfile

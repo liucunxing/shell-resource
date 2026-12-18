@@ -112,7 +112,9 @@ from datetime import datetime
 path = pathlib.Path('deploy/.env')
 text = path.read_text(encoding='utf-8-sig')
 settings = pathlib.Path('deploy/settings.toml').stat()
-updates = {'APP_UID': str(settings.st_uid), 'APP_GID': str(settings.st_gid)}
+if os.name == "posix" and settings.st_uid == 0:
+    raise SystemExit("deploy/settings.toml 需由非 root 部署用户持有，权限 0600。请先核对属主。")
+updates = {'APP_UID': str(settings.st_uid or 10001), 'APP_GID': str(settings.st_gid or 10001)}
 revision = subprocess.check_output(
     ['git', '-c', f'safe.directory={os.getcwd()}', 'rev-parse', '--short=12', 'HEAD'],
     text=True,
