@@ -6,6 +6,8 @@
 
 ## 一键部署（推荐入口）
 
+请启用 BuildKit。构建使用 Node.js 24.24.0 和 Python 3.11.18，Python 依赖只安装预编译 wheel。可选传入 `--build-context wheelhouse=<目录> --build-arg PIP_NO_INDEX=1` 使用已校验的 wheel。`deploy/settings.toml` 应由非 root 部署用户持有，权限 0600。
+
 服务器准备好 Docker Engine、Compose plugin、Git、Python 3、curl、ss（iproute2）后，在已检出发布代码的仓库目录运行。首次只生成配置模板：
 
 ```bash
@@ -299,7 +301,7 @@ sudo docker compose --env-file deploy/.env stop app
 sudo docker compose --env-file deploy/.env start app
 ```
 
-`frontend-assets` 卷保存历次发布的带哈希文件，应用只读挂载。保留该卷，已打开的标签页才能继续加载对应版本的页面。容量随新增文件增长，相同文件只占一份。删除卷（含 `docker compose down -v`）会中断旧标签页的资源加载。
+`frontend-assets` 卷保存同一代发布的带哈希文件，应用只读挂载。保留该卷，已打开的标签页才能继续加载对应版本的页面。容量随新增文件增长，相同文件只占一份。2026-12-18 安全更新启用新的 `frontend-assets` 卷，避免继续提供旧版 Excel 组件。更新前打开的页面请先保存编辑，更新后刷新。保留原卷用于回滚，后续同一代发布继续保留带哈希的静态文件。删除卷（含 `docker compose down -v`）会中断旧标签页的资源加载。
 
 ## 11. 升级
 

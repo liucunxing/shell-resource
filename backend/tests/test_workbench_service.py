@@ -2,13 +2,14 @@ import asyncio
 import threading
 from decimal import Decimal
 from io import BytesIO
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from fastapi import HTTPException, UploadFile
 
 from app.models.do.budget_distributor import BudgetDistributorDO
-from app.services.workbench_service import WorkbenchService
+from app.services import workbench_service
+from app.services.workbench_service import SPREADSHEET_NAMESPACE, WorkbenchService
 
 
 def _xlsx_with_rows(rows: list[list[str]]) -> bytes:
@@ -112,3 +113,61 @@ def test_allocation_rate_uses_initiative_plan_budget() -> None:
     result = WorkbenchService._allocation_vo(allocation, Decimal("100.00"))
 
     assert result.rate == Decimal("0.2500")
+
+
+def _parts(sheet: str, shared: str = "<sst/>") -> bytes:
+    output = BytesIO()
+    with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("xl/worksheets/sheet1.xml", sheet)
+        archive.writestr("xl/sharedStrings.xml", shared)
+    return output.getvalue()
+
+
+def _sheet(cell: str) -> str:
+    ns = SPREADSHEET_NAMESPACE[1:-1]
+    return f'<worksheet xmlns="{ns}"><sheetData><row>{cell}</row></sheetData></worksheet>'
+
+
+def test_shared_string_and_inline_values() -> None:
+    shared = f'<sst xmlns="{SPREADSHEET_NAMESPACE[1:-1]}"><si><t>Name</t></si></sst>'
+    sheet = _sheet('<c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>B</t></is></c>')
+    assert WorkbenchService._read_xlsx_rows(_parts(sheet, shared)) == [("Name", "B")]
+
+
+@pytest.mark.parametrize(
+    ("limit", "value"),
+    [
+        ("MAX_XLSX_MEMBERS", 1),
+        ("MAX_XLSX_EXPANDED_BYTES", 10),
+        ("MAX_XLSX_XML_BYTES", 32),
+        ("MAX_XLSX_DEPTH", 2),
+        ("MAX_XLSX_XML_ELEMENTS", 3),
+        ("MAX_XLSX_VALUE_SLOTS", 2),
+    ],
+)
+def test_rejects_workbook_exceeding_resource_limits(monkeypatch, limit, value):
+    monkeypatch.setattr(workbench_service, limit, value)
+    content = _parts(_sheet('<c r="C1"><v>1</v></c>'))
+    with pytest.raises(ValueError):
+        WorkbenchService._read_xlsx_rows(content)
+    with pytest.raises(HTTPException) as caught:
+        WorkbenchService._parse_import_content(content)
+    assert caught.value.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("sheet", "shared"),
+    [
+        ("<!DOCTYPE worksheet><worksheet/>", "<sst/>"),
+        ("<worksheet/>", "<!DOCTYPE sst><sst/>"),
+        (_sheet('<c r="XFE1"><v>1</v></c>'), "<sst/>"),
+        (_sheet('<c r="A1" t="s"><v>-1</v></c>'), "<sst/>"),
+        (_sheet('<c r="A1" t="s"><v>1</v></c>'), "<sst/>"),
+        ("<worksheet/>", "<sst>"),
+    ],
+)
+def test_rejects_invalid_xlsx_parts(sheet, shared):
+    with pytest.raises(HTTPException) as caught:
+        WorkbenchService._parse_import_content(_parts(sheet, shared))
+    assert caught.value.status_code == 400
+    assert "xlsx" in caught.value.detail

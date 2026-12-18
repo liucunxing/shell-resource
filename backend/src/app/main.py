@@ -48,6 +48,10 @@ def create_app() -> FastAPI:
     )
     register_exception_handlers(app)
     app.include_router(health_router)
+    if settings.app_env == "test":
+        from app.controllers.test_controller import router as test_router
+
+        app.include_router(test_router, prefix=f"{settings.api_v1_prefix}/test", tags=["Test"])
     app.include_router(api_router, prefix=settings.api_v1_prefix)
     portal_app = create_portal_app(settings)
     app.state.portal_embed = portal_app

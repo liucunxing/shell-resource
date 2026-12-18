@@ -40,3 +40,15 @@ gateway/certs
 state
 tmp
 logs
+
+**/.env*
+**/.npmrc
+**/id_ed25519*
+**/id_rsa*
+**/outputs
+**/node_modules
+**/.playwright-cli
+**/test-results
+**/settings.toml*
+frontend/prototypes
+deploy/.resource-*.lock

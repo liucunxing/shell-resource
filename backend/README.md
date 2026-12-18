@@ -100,7 +100,9 @@ V19 远端演练命令（默认回滚，显式 `--apply` 才提交；先配置�
 
 旧开发邮箱入口携带 `X-User-Email`，后台读取启用用户权限并应用参数化过滤；`APP_ENV=production` 明确拒绝这个身份方式。Portal JWT / Cookie 入口使用独立会话依赖与 CSRF 校验，配置和验收见 [Portal 接入说明](../deploy/portal-jwt.md)。配置字段、开发邮箱测试不能证明真实 SSO 已接通。管理员也不自动获得 Owner 草稿修改权限。
 
-Azure Blob 只用于保留的旧模板下载和测试上传；V19 Excel 回传由前端解析、预览后提交整项 JSON，不依赖 Blob。公开测试上传受 `azure_blob_test_upload_enabled` 控制，正式环境关闭。
+Azure Blob 只用于保留的旧模板下载和测试上传；V19 Excel 回传由前端解析、预览后提交整项 JSON，不依赖 Blob。只有 `APP_ENV=test` 注册 `/api/v1/test/*`，测试上传还受 `azure_blob_test_upload_enabled` 控制。开发和生产环境均不注册这些测试接口，服务存活检查继续使用 `/health`。
+
+旧版经销商分配 XLSX 导入继续使用配置中的上传大小限制。每个工作簿最多 1,024 个 ZIP 成员，声明的解压总量最多 64 MiB，读取的工作表或共享字符串 XML 每份最多 16 MiB。解析时禁用 DTD 和实体声明，每份 XML 最多 400,000 个元素、64 层嵌套。工作表最多展开 1,000,000 个单元格位置，最大列为 XFD。超限或格式无效时按无效工作簿返回 HTTP 400，上传文件超过原有大小限制时仍返回 HTTP 413。
 
 ## 验证
 

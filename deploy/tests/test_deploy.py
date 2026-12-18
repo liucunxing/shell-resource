@@ -26,7 +26,7 @@ p = pathlib.Path("calls.log")
 with p.open("a") as f: f.write(" ".join(a) + "\n")
 values = dict(line.split("=", 1) for line in pathlib.Path("deploy/.env").read_text().splitlines()
               if "=" in line and not line.startswith("#"))
-has_old_app = scenario in {"upgrade", "archive-failure", "blob-failure", "asset-failure", "volume-upgrade"}
+has_old_app = scenario in {"upgrade", "archive-failure", "blob-failure", "asset-failure", "volume-upgrade", "legacy-excel"}
 if command == "ps" and not is_compose:
     print("other-container" if scenario == "docker-conflict" else
           "abcdef1234567890" if has_old_app or pathlib.Path("started").exists() else "")
@@ -67,6 +67,8 @@ class DeployTests(unittest.TestCase):
         shutil.copyfile(ROOT / "compose.yaml", self.root / "compose.yaml")
         shutil.copyfile(self.root / "deploy/.env.example", self.root / "deploy/.env")
         (self.root / "deploy/settings.toml").write_text("# test sentinel\n", encoding="utf-8")
+        if os.name == "posix" and os.geteuid() == 0:
+            os.chown(self.root / "deploy/settings.toml", 10001, 10001)
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
         subprocess.run(["git", "-C", str(self.root), "-c", "user.name=Test", "-c",
                         "user.email=test@example.test", "commit", "--allow-empty", "-qm", "test"],
@@ -74,7 +76,9 @@ class DeployTests(unittest.TestCase):
         py = Path(sys.executable).as_posix()
         self.shim("python3", f'exec "{py}" "$@"')
         (self.root / "mock_docker.py").write_text(MOCK_DOCKER, encoding="utf-8")
-        self.shim("docker", f'exec "{py}" mock_docker.py "$@"')
+        self.shim("docker",
+                  'if [[ "$1" == cp && "$SCENARIO" == legacy-excel ]]; then echo elliptic > "$3/legacy.js"; fi\n'
+                  f'exec "{py}" mock_docker.py "$@"')
         # ss must return zero for the empty result as real ss does.
         self.shim("ss", 'if [ "${SCENARIO:-}" = port-conflict ]; then echo "LISTEN 0 128 0.0.0.0:8080"; fi')
         self.shim("curl", 'echo "$*" >> http.log; exit 0')
@@ -130,6 +134,13 @@ class DeployTests(unittest.TestCase):
         self.assertLess(calls.index("cp abcdef1234567890:/app/frontend/dist/assets/."),
                         calls.index("frontend-assets /previous-assets"))
         self.assertLess(calls.index("frontend-assets /previous-assets"), calls.index("up -d"))
+
+    def test_skip_legacy_excel_in_new_asset_volume(self):
+        result = self.run_deploy("legacy-excel")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("旧版 Excel 组件已停止发布", result.stdout)
+        self.assertNotIn("frontend-assets /previous-assets", self.calls())
+        self.assertIn("up -d", self.calls())
 
     def test_failed_asset_import_leaves_old_app_running(self):
         result = self.run_deploy("asset-failure")
