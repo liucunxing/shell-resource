@@ -20,14 +20,6 @@ const amount = (text) =>
       .replaceAll(",", "")
       .match(/-?\d+(?:\.\d+)?/)?.[0] ?? NaN,
   );
-const wan = (value) =>
-  Number(
-    (value / 10000).toLocaleString("en-US", {
-      useGrouping: false,
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-    }),
-  );
 const step = (page, n) => tab(page, ["预算与预留", "经销商范围", "试算、微调与提交"][n - 1]);
 const moneyInputs = (page) => page.locator('input[aria-label$=" 分配金额"]');
 const readyEditor = (page) => page.locator('.v19-editor[aria-busy="false"]').waitFor();
@@ -48,6 +40,7 @@ async function goStep(page, n) {
     .waitFor();
   await readyEditor(page);
 }
+const workspaceVersions = new WeakMap();
 async function newSession(browser, baseURL, user) {
   const ctx = await browser.newContext({
     viewport: { width: 1440, height: 950 },
@@ -56,6 +49,11 @@ async function newSession(browser, baseURL, user) {
   try {
     const page = await ctx.newPage();
     page.setDefaultTimeout(6000);
+    // Owners now enter the active version without a visible version selector.
+    page.on("response", response => {
+      if (response.ok() && new URL(response.url()).pathname.endsWith("/workspace"))
+        workspaceVersions.set(page, response.json().then(body => body.data?.state?.currentVersionId).catch(() => null));
+    });
     await page.goto(baseURL, { waitUntil: "domcontentloaded" });
     const selector = page.getByRole("combobox", {
       name: "本地测试角色（合成数据）",
@@ -120,7 +118,7 @@ async function openProject(page, project, versionId) {
   await page.getByRole("heading", { name: project.name, exact: true, level: 1 }).waitFor();
   await readyEditor(page);
   verify(
-    (await page.locator(".v19-work-version").innerText()).includes(versionId),
+    String(await workspaceVersions.get(page)) === String(versionId),
     "工作台打开了其他版本。",
   );
 }
@@ -139,7 +137,7 @@ async function checkTotals(page, expected) {
   );
 }
 async function acknowledge(page) {
-  const box = page.getByRole("checkbox", { name: /已核对本版预算与预留/ });
+  const box = page.getByRole("checkbox", { name: /已核对项目预算与预留/ });
   if ((await box.isEnabled()) && (await box.getAttribute("aria-checked")) !== "true")
     await box.click();
 }
@@ -168,7 +166,7 @@ function moneyRow(page, dealer) {
   return page.getByLabel(dealer + " 分配金额", { exact: true });
 }
 async function save(page) {
-  await btn(page, "保存草稿").click();
+  await btn(page, "保存").click();
   await page
     .getByText("草稿已保存", { exact: false })
     .first()
@@ -178,7 +176,7 @@ async function save(page) {
 }
 async function inspectSubmitFeedback(page) {
   const [, , , remaining] = await totals(page);
-  const submit = btn(page, /^提交到 /);
+  const submit = btn(page, /^提交方案/);
   need(remaining > 0 && (await submit.isDisabled()), "未进入有待分配金额且提交被禁用的测试状态。");
   const label = page.locator(".save-bar .save-label strong");
   await label.waitFor();
@@ -199,7 +197,7 @@ async function inspectSubmitFeedback(page) {
   return observation;
 }
 async function publish(page, project) {
-  const button = btn(page, /^提交到 /);
+  const button = btn(page, /^提交方案/);
   verify(await button.isEnabled(), "预算已配平，提交按钮仍不可用。");
   await button.click();
   await page.locator(".v19-home").waitFor();
@@ -221,7 +219,7 @@ async function allocate(page, p, versionId, onHalfAllocated) {
   await goStep(page, 3);
   const invest = p.budgetCny - reserve;
   await submitInput(moneyRow(page, paid), Math.floor(invest / 2));
-  verify(await btn(page, /^提交到 /).isDisabled(), "金额有差额时提交按钮仍可用。");
+  verify(await btn(page, /^提交方案/).isDisabled(), "金额有差额时提交按钮仍可用。");
   const hint = page.locator('[aria-label^="无法提交"]');
   verify(
     (await hint.count()) && (await hint.getAttribute("aria-label")).length > 6,
@@ -304,7 +302,6 @@ module.exports = {
   nav,
   scopeKey,
   amount,
-  wan,
   newSession,
   selectVersion,
   openProject,

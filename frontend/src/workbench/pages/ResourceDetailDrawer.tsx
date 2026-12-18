@@ -1015,7 +1015,12 @@ function ResourceDetailContent({
               <TableBody>
                 {initiative.otherBudgets.map((row, index) => (
                   <TableRow key={row.id || index}>
-                    <TableCell>{reason(row.reasonId)}</TableCell>
+                    <TableCell>
+                      {reason(row.reasonId)}
+                      {row.note && row.note !== reason(row.reasonId) && (
+                        <small className="whitespace-pre-wrap [overflow-wrap:anywhere]">{row.note}</small>
+                      )}
+                    </TableCell>
                     <TableCell className="num" sortValue={row.amount}>
                       {planningAmount(row.amount)}
                     </TableCell>
