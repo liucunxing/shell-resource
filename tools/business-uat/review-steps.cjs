@@ -7,19 +7,18 @@ const {
   nav,
   scopeKey,
   amount,
-  wan,
   selectVersion,
 } = require("./browser-steps.cjs");
 
 async function identityScope(page, user, versionId) {
   const navbar = page.getByRole("navigation", { name: "工作台导航" });
   const labels = {
-    owner: ["我的 Initiative", "拆分工作台", "我的投入组合", "草稿与提交"],
+    owner: ["我的 Initiative", "拆分工作台", "我的投入组合", "方案提交"],
     lead: [
       "部门投入组合",
       "部门方案提交",
       ...(user.projects.length
-        ? ["我的 Initiative", "拆分工作台", "我的投入组合", "草稿与提交"]
+        ? ["我的 Initiative", "拆分工作台", "我的投入组合", "方案提交"]
         : []),
     ],
     management: ["全局投资看板"],
@@ -67,7 +66,7 @@ async function departmentPage(page, g, versionId) {
   await page.reload({ waitUntil: "domcontentloaded" });
   await nav(page, "部门方案提交").click();
   await page.getByRole("heading", { name: "部门方案提交", exact: true }).waitFor();
-  await page.getByLabel("规划版本", { exact: true }).waitFor();
+  await page.locator(".v20-review-scroll").waitFor();
   await selectVersion(page, versionId);
   const scope = page.getByLabel("查看范围");
   if (await scope.count()) {
@@ -116,8 +115,8 @@ async function departmentTransition(page, g, versionId, action, ledger) {
         p.name + " 在负责人列表中未显示已提交。",
       );
       const got = amount(await row.locator("td").last().innerText()),
-        want = wan(ledger.get(p.id).invest);
-      verify(got === want, p.name + " 部门列表应显示 " + want + " 万元，实际 " + got + " 万元。");
+        want = ledger.get(p.id).invest;
+      verify(got === want, p.name + " 部门列表应显示 " + want + " 元，实际 " + got + " 元。");
     }
   }
   await button.click();
@@ -154,49 +153,50 @@ async function managementPage(page, projects, ledger, confirmed, versionId) {
       .filter({ has: page.getByText("已分配到经销商", { exact: true }) });
     const seenInvest = amount(await investLine.locator("strong").innerText());
     verify(
-      seenBudget === wan(budget) && seenInvest === wan(invest),
+      seenBudget === budget && seenInvest === invest,
       rows +
         "预期预算 " +
-        wan(budget) +
+        budget +
         "、已确认分配 " +
-        wan(invest) +
-        " 万元，页面分别显示 " +
+        invest +
+        " 元，页面分别显示 " +
         seenBudget +
         "、" +
         seenInvest +
-        " 万元。",
+        " 元。",
     );
   };
   await check("当前版本合计", expectedBudget, expectedInvest);
   // Check the component departments independently. An equal overcount and undercount could cancel in the total.
   const filters = page.getByRole("group", { name: "管理层筛选" });
-  const sector = filters.getByLabel("Sector", { exact: true }),
-    dept = filters.getByLabel("部门", { exact: true });
+  const filter = async (label, value) => {
+    await btn(filters, new RegExp(label)).click();
+    const menu = page.getByRole("dialog", { name: label + "筛选" });
+    const clear = btn(menu, "恢复全部");
+    if (await clear.isEnabled()) await clear.click();
+    if (value) await menu.getByRole("checkbox", { name: value, exact: true }).click();
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+  };
   for (const key of new Set(projects.map(scopeKey))) {
     const subset = projects.filter((p) => scopeKey(p) === key);
-    await selectCaseInsensitive(sector, subset[0].sector);
-    await selectCaseInsensitive(dept, subset[0].department);
+    await filter("业务线", subset[0].sector);
+    await filter("部门", subset[0].department);
     await check(
       key,
       subset.reduce((s, p) => s + p.budgetCny, 0),
       confirmed.has(key) ? subset.reduce((s, p) => s + ledger.get(p.id).invest, 0) : 0,
     );
   }
-  await sector.selectOption("all");
-  await dept.selectOption("all");
+  await filter("业务线");
+  await filter("部门");
   return (
     "预算 " +
     expectedBudget.toLocaleString("zh-CN") +
     " 元，已确认经销商投入 " +
     expectedInvest.toLocaleString("zh-CN") +
-    " 元。已核对看板万元展示及各部门拆分。"
+    " 元。已按元核对看板及各部门拆分。"
   );
-}
-async function selectCaseInsensitive(locator, value) {
-  const values = await locator.locator("option").evaluateAll((els) => els.map((el) => el.value));
-  const chosen = values.find((v) => v.toUpperCase() === value.toUpperCase());
-  verify(chosen, "看板筛选缺少 " + value + "。");
-  await locator.selectOption(chosen);
 }
 module.exports = {
   identityScope,

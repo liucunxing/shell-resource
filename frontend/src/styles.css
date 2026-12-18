@@ -1886,8 +1886,12 @@ body.modal-open {
 .other-budget-table th:nth-child(2) {
   width: 19%;
 }
-.other-budget-table th:last-child {
-  width: 48px;
+.other-budget-table th.reserve-actions {
+  width: 100px;
+}
+.other-budget-table td.reserve-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .other-budget-table input,
 .other-budget-table select {

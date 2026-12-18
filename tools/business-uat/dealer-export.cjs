@@ -43,9 +43,10 @@ async function selectedRows(page, state) {
       "最终名单出现了未勾选的经销商 " + candidate + "。",
     );
     const expected = candidate === state.paid ? state.invest : 0;
-    const value = amount(await cells.nth(5).innerText());
+    // RSM is present only for PCMO. Status and amount precede the remove action.
+    const value = amount(await cells.nth(-2).innerText());
     verify(value === expected, "最终名单的分配应为 " + expected + " 元，实际 " + value + " 元。");
-    verify((await cells.nth(4).innerText()).trim() === "Active", "最终名单包含非 Active 经销商。");
+    verify((await cells.nth(-3).innerText()).trim() === "Active", "最终名单包含非 Active 经销商。");
     result.push({
       code: (await cells.nth(0).innerText()).trim(),
       name: (await cells.nth(1).innerText()).trim(),
@@ -161,7 +162,7 @@ async function checkDealerExport(page, project, state, versionId) {
   const saved = page.waitForResponse(
     (r) => r.request().method() !== "GET" && new URL(r.url()).pathname.endsWith("/draft"),
   );
-  const [response] = await Promise.all([saved, btn(page, "保存草稿").click()]);
+  const [response] = await Promise.all([saved, btn(page, "保存").click()]);
   verify(response.ok(), "保存试算草稿失败。");
   await page.reload({ waitUntil: "domcontentloaded" });
   await openProject(page, project, versionId);
@@ -178,7 +179,7 @@ async function checkDealerExport(page, project, state, versionId) {
     project,
     versionId,
   );
-  await btn(page, /^提交到 /).click();
+  await btn(page, /^提交方案/).click();
   await page.locator(".v19-home").waitFor();
   return "两家经销商逐行核对成功。Vol 试算保存后重开金额一致，撤销后恢复原金额。名单 Excel 和完整金额 Excel 均含零元行，项目与版本一致。";
 }
