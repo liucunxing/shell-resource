@@ -43,9 +43,10 @@ async function selectedRows(page, state) {
       "最终名单出现了未勾选的经销商 " + candidate + "。",
     );
     const expected = candidate === state.paid ? state.invest : 0;
-    const value = amount(await cells.nth(5).innerText());
+    // RSM is present only for PCMO. Status and amount precede the remove action.
+    const value = amount(await cells.nth(-2).innerText());
     verify(value === expected, "最终名单的分配应为 " + expected + " 元，实际 " + value + " 元。");
-    verify((await cells.nth(4).innerText()).trim() === "Active", "最终名单包含非 Active 经销商。");
+    verify((await cells.nth(-3).innerText()).trim() === "Active", "最终名单包含非 Active 经销商。");
     result.push({
       code: (await cells.nth(0).innerText()).trim(),
       name: (await cells.nth(1).innerText()).trim(),
