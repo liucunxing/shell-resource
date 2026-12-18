@@ -257,6 +257,40 @@ async def test_empty_version_starts_without_initiatives_and_accepts_new_configur
 
 
 @pytest.mark.asyncio
+async def test_copied_reserves_keep_each_submitted_note_and_ignore_later_draft():
+    session, admin, budgets = await prepare()
+    try:
+        owner = service(session, user())
+        budget = budgets[0]
+        saved = await owner.save_draft(budget.id, InitiativeDraftUpdateDTO(
+            expected_revision=budget.revision, rows=[{"dealerId": "d1", "amount": 50}],
+            otherBudgets=[
+                {"reasonId": "misc", "amount": 20, "note": "预留给二季度新店"},
+                {"reasonId": "misc", "amount": 30, "note": ""},
+            ],
+        ))
+        await owner.publish(budget.id, PublishDTO(expected_revision=saved["revision"]))
+        await owner.save_draft(budget.id, InitiativeDraftUpdateDTO(
+            expected_revision=budget.revision,
+            otherBudgets=[{"reasonId": "misc", "amount": 50, "note": "未提交的修改"}],
+        ))
+        await admin.create(PlanningVersionCreateDTO(
+            id="202702", name="二月", planning_year=2027, source_version_id="202701",
+        ))
+        await admin.update(
+            "202702", PlanningVersionUpdateDTO(expected_revision=0, published=True, open=True)
+        )
+        workspace = await owner.get_workspace(2027, version_id="202702")
+        reserves = workspace["state"]["initiatives"][0]["otherBudgets"]
+        assert [(row["amount"], row["note"]) for row in reserves] == [
+            (20, "预留给二季度新店"), (30, ""),
+        ]
+    finally:
+        await session.close()
+        await session.bind.dispose()
+
+
+@pytest.mark.asyncio
 async def test_source_copy_only_last_submission_and_version_isolation():
     session, admin, budgets = await prepare()
     try:

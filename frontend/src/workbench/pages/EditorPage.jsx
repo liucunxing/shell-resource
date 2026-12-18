@@ -476,6 +476,7 @@ function EditorContent({
   const previousAcknowledgement = useRef(acknowledgementFingerprint);
   const trial = restoredTrial(i);
   const [detail, setDetail] = useState(null);
+  const [editedNotes, setEditedNotes] = useState(() => new Set());
   const [modal, setModal] = useState(null),
     [historyMetric, setHistoryMetric] = useState(() => trial?.metric === "vol" ? "vol" : "c3"),
     [historyPeriod, setHistoryPeriod] = useState(() => trial?.period || "2025"),
@@ -784,6 +785,14 @@ function EditorContent({
     update({
       rows: i.rows.map((r, index) => (index === n ? { ...r, amount } : r)),
     });
+  // Older planning drafts stored the selected label as the note. Keep the
+  // original value until edited, and never interrupt typing a matching prefix.
+  const reserveNote = (row) => {
+    if (i.workflow && !editedNotes.has(row.id) &&
+        row.note === state.budgetReasons.find(reason => reason.id === row.reasonId)?.label)
+      return "";
+    return row.note || "";
+  };
   const addReserve = () =>
     doGuard(() => {
       const reason = state.budgetReasons.find((item) => item.enabled);
@@ -795,29 +804,47 @@ function EditorContent({
             id: "OB-" + crypto.randomUUID(),
             reasonId: reason.id,
             amount: 0,
-            note: i.workflow ? reason.label : "",
+            note: "",
           },
         ],
       });
     });
-  const changeOther = (n, field, value) =>
+  const changeOther = (n, field, value) => {
+    if (field === "note")
+      setEditedNotes(previous => new Set(previous).add(i.otherBudgets[n].id));
     update({
       otherBudgets: i.otherBudgets.map((r, index) =>
         index === n
           ? {
               ...r,
+              ...(field === "reasonId" ? { note: reserveNote(r) } : {}),
               [field]: value,
-              ...(field === "reasonId" && i.workflow
-                ? {
-                    note:
-                      state.budgetReasons.find((reason) => reason.id === value)
-                        ?.label || "",
-                  }
-                : {}),
             }
           : r,
       ),
     });
+  };
+  const reserveNoteCell = (r, n) => {
+    const note = reserveNote(r);
+    return (
+      <TableCell className="reserve-note" sortValue={note}>
+        {editable ? (
+          <Input
+            aria-label={`第 ${n + 1} 笔预留备注`}
+            placeholder="可补充预留原因或用途"
+            maxLength={500}
+            value={note}
+            title={note || undefined}
+            onChange={(event) =>
+              changeOther(n, "note", event.target.value)
+            }
+          />
+        ) : (
+          note || "—"
+        )}
+      </TableCell>
+    );
+  };
   const close = () => setModal(null);
   const download = async (rosterOnly = false) => {
     const previewEpoch = getPreviewEpoch();
@@ -2384,7 +2411,8 @@ function EditorContent({
                     <TableRow>
                       <TableHead>原因 / 用途</TableHead>
                       <TableHead className="num">金额（元）</TableHead>
-                      {editable && <TableHead>操作</TableHead>}
+                      {i.workflow && <TableHead>备注（非必填）</TableHead>}
+                      {editable && <TableHead className="reserve-actions">操作</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -2446,6 +2474,7 @@ function EditorContent({
                             wholeMetric(r.amount)
                           )}
                         </TableCell>
+                        {i.workflow && reserveNoteCell(r, n)}
                         {editable && (
                           <TableCell>
                             <Button
@@ -2466,7 +2495,7 @@ function EditorContent({
                     ))}
                     {editable ? (
                       <TableRow>
-                        <TableCell colSpan={3}>
+                        <TableCell colSpan={i.workflow ? 4 : 3}>
                           <Button
                             variant="outline"
                             size="sm"
@@ -2479,7 +2508,7 @@ function EditorContent({
                     ) : (
                       !i.otherBudgets.length && (
                         <TableRow>
-                          <TableCell colSpan={2}>暂无预留安排。</TableCell>
+                          <TableCell colSpan={i.workflow ? 3 : 2}>暂无预留安排。</TableCell>
                         </TableRow>
                       )
                     )}

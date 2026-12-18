@@ -313,13 +313,13 @@ async function runJourneys({
           await openProject(page, p, sandbox.versionId);
           await goStep(page, 3);
           verify(
-            (await page.getByText(/部门已提交；版本开放时/).count()) > 0,
+            (await page.getByText(/部门已提交，撤回后可恢复编辑/).count()) > 0,
             "部门确认后未显示锁定原因。",
           );
           verify(
             (await page.locator('input[aria-label$=" 分配金额"]').count()) === 0 &&
-              (await btn(page, /^提交到 /).count()) === 0 &&
-              (await btn(page, "保存草稿").count()) === 0,
+              (await btn(page, /^提交方案/).count()) === 0 &&
+              (await btn(page, "保存").count()) === 0,
             "锁定状态下仍有可编辑的分配或保存/提交入口。",
           );
           return "方案仍可查看，页面说明部门确认锁定原因，分配金额只读。";
@@ -375,7 +375,7 @@ async function runJourneys({
           if (selected.get(p.person.email) !== p.id) {
             await openProject(page, p, sandbox.versionId);
             await goStep(page, 3);
-            verify(await btn(page, "保存草稿").isEnabled(), "未更改项目在撤回后仍锁定。");
+            verify(await btn(page, "保存").isEnabled(), "未更改项目在撤回后仍锁定。");
             return "项目已解锁，保留原提交，随后参与部门齐交。";
           }
           const checkDraft = async () => {
