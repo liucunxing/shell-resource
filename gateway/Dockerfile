@@ -1,5 +1,7 @@
-FROM nginx:1.30.6-alpine@sha256:47928bf67eb62a1863cb08d9ecb52d3e704304ba614eaee17884204677702951
+FROM nginx:1.31.11-alpine3.24-slim@sha256:16e1ee2677b0d3bd86f318c5d92e53e77fd84ee60a51313f712b805367059865
 
-# The upstream image contains Brotli 1.2.0; 1.2.1 fixes CVE-2026-111497.
-RUN sed -i 's|https://dl-cdn.alpinelinux.org/alpine|https://mirrors.aliyun.com/alpine|g' /etc/apk/repositories \
-    && apk add --no-cache --upgrade 'brotli-libs=1.2.1-r0'
+# Retain the official envsubst entrypoint and host-network TLS listener.
+RUN apk upgrade --no-cache && apk add --no-cache 'busybox>=1.37.0-r35' 'zlib>=1.4-r0' \
+    && nginx -v 2>&1 | grep -F 'nginx/1.31.11'
+HEALTHCHECK --interval=10s --timeout=3s --retries=3 \
+    CMD wget -q -O /dev/null --header='Host:resource.digitalshell.com.cn' http://127.0.0.1/nginx-health || exit 1

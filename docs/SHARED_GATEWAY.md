@@ -95,7 +95,7 @@ sudo bash deploy.sh
 
 `--check` 使用隔离网络的临时容器验证模板、证书及私钥，不占用 80/443。正式部署仅在预检成功后更新网关。保留原入口的 20MB 上传限制和 300 秒请求超时。现有镜像可用时直接复用；镜像版本升级时先修改 `.env` 中的 `GATEWAY_NGINX_IMAGE`。
 
-当前安全镜像为 `digitalshell-gateway:1.30.6-brotli1.2.1`。它由仓库 `gateway/Dockerfile`（安装后为 `/opt/digitalshell-gateway/Dockerfile`）从固定 digest 的官方 Nginx 1.30.6 构建，并补充 Brotli 1.2.1（该固定基础镜像仍含 1.2.0）。此默认目标镜像不存在时，`deploy.sh` 在预检前自动构建；其他显式镜像标签缺失时脚本尝试拉取，不会把新构建冒充为旧版本。首次从旧网关升级时，`install.sh` 保留已有 `.env`，因此必须显式更新其中的 `GATEWAY_NGINX_IMAGE`。后续修改 Dockerfile 应使用新镜像标签；回滚时把该变量恢复为保留的旧镜像，再执行 `deploy.sh`。
+默认网关镜像为 `digitalshell-gateway:1.31.11-sec-20261218`。`gateway/Dockerfile` 固定官方 Nginx 1.31.11 Alpine slim 镜像摘要，在构建时更新系统包并检查 Nginx 版本。`deploy.sh` 自动构建缺失的默认镜像。已有服务器升级时，先备份 `.env` 和当前镜像，更新 `GATEWAY_NGINX_IMAGE`，用服务器现有模板和证书执行 `nginx -t`，通过后再切换。回滚时恢复旧标签和配置。
 
 旧项目公网 Nginx 在迁移后保持停止状态，可设为 `sudo docker update --restart=no shell-forecast-nginx-1` 避免重启宿主机后争抢入口。它仅保留为历史灾备，不是常规回滚方案。
 

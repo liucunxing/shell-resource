@@ -69,3 +69,5 @@ secrets:
 
 volumes:
   frontend-assets:
+    # A clean generation prevents serving pre-patch JavaScript after this release.
+    name: "${COMPOSE_PROJECT_NAME:-shell-forecast}_frontend-assets-sec-20261218"

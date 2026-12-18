@@ -3,8 +3,10 @@ from collections.abc import Iterable
 from decimal import ROUND_HALF_UP, Decimal
 from io import BytesIO
 from xml.etree import ElementTree
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
+from zlib import error as ZlibError
 
+from defusedxml.ElementTree import iterparse
 from fastapi import HTTPException, UploadFile, status
 from pydantic import ValidationError
 
@@ -35,6 +37,42 @@ from app.storage.azure_blob import AzureBlobStorage, BlobNotFoundError, BlobStor
 WORKBENCH_PLANNING_YEAR = 2027
 RATE_SCALE = Decimal("0.0001")
 SPREADSHEET_NAMESPACE = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+
+
+# Bound both compressed workbook expansion and the parsed representation.
+MAX_XLSX_MEMBERS = 1024
+MAX_XLSX_EXPANDED_BYTES = 64 * 1024 * 1024
+MAX_XLSX_XML_BYTES = 16 * 1024 * 1024
+MAX_XLSX_XML_ELEMENTS = 400_000
+MAX_XLSX_DEPTH = 64
+MAX_XLSX_VALUE_SLOTS = 1_000_000
+MAX_XLSX_COLUMNS = 16_384  # Excel XFD
+
+
+def _read_xml(archive: ZipFile, name: str) -> ElementTree.Element:
+    info = archive.getinfo(name)
+    if (
+        info.file_size > MAX_XLSX_XML_BYTES
+        or info.compress_type not in {ZIP_DEFLATED, ZIP_STORED}
+        or info.flag_bits & 1
+    ):
+        raise ValueError("unsupported or oversized worksheet part")
+    with archive.open(info) as stream:
+        data = stream.read(MAX_XLSX_XML_BYTES + 1)
+    if len(data) > MAX_XLSX_XML_BYTES or len(data) != info.file_size:
+        raise ValueError("invalid worksheet part size")
+    parser = iterparse(BytesIO(data), events=("start", "end"), forbid_dtd=True)
+    depth = elements = 0
+    for event, _ in parser:
+        if event == "start":
+            elements += 1
+            depth += 1
+            if elements > MAX_XLSX_XML_ELEMENTS or depth > MAX_XLSX_DEPTH:
+                raise ValueError("worksheet XML too complex")
+        else:
+            depth -= 1
+    root: ElementTree.Element = parser.root
+    return root
 
 
 class WorkbenchService:
@@ -354,7 +392,10 @@ class WorkbenchService:
         """Keep workbook decoding and row validation off the API event loop."""
         try:
             rows = WorkbenchService._read_xlsx_rows(content)
-        except (BadZipFile, ElementTree.ParseError, KeyError, OSError, ValueError) as exc:
+        except (
+            BadZipFile, ElementTree.ParseError, LookupError, OSError, ValueError,
+            EOFError, NotImplementedError, ZlibError,
+        ) as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="导入文件不是有效的 .xlsx 工作簿",
@@ -455,7 +496,15 @@ class WorkbenchService:
     def _read_xlsx_rows(content: bytes) -> list[tuple[object, ...]]:
         """Read text and numeric values from the first .xlsx worksheet without Excel automation."""
         with ZipFile(BytesIO(content)) as archive:
+            members = archive.infolist()
+            if (
+                len(members) > MAX_XLSX_MEMBERS
+                or sum(item.file_size for item in members) > MAX_XLSX_EXPANDED_BYTES
+            ):
+                raise ValueError("workbook exceeds archive limits")
             names = archive.namelist()
+            if len(set(names)) != len(names):
+                raise ValueError("duplicate workbook part")
             sheet_names = sorted(
                 name
                 for name in names
@@ -464,9 +513,10 @@ class WorkbenchService:
             if not sheet_names:
                 raise ValueError("workbook has no worksheet")
             shared_strings = WorkbenchService._read_shared_strings(archive, names)
-            worksheet = ElementTree.fromstring(archive.read(sheet_names[0]))
+            worksheet = _read_xml(archive, sheet_names[0])
 
         parsed_rows: list[tuple[object, ...]] = []
+        slots = 0
         for row in worksheet.findall(f".//{SPREADSHEET_NAMESPACE}row"):
             values_by_index: dict[int, object | None] = {}
             for cell in row.findall(f"{SPREADSHEET_NAMESPACE}c"):
@@ -482,16 +532,18 @@ class WorkbenchService:
                     shared_strings,
                 )
             if values_by_index:
-                parsed_rows.append(
-                    tuple(values_by_index.get(index) for index in range(max(values_by_index) + 1))
-                )
+                width = max(values_by_index) + 1
+                slots += width
+                if slots > MAX_XLSX_VALUE_SLOTS:
+                    raise ValueError("worksheet too large")
+                parsed_rows.append(tuple(values_by_index.get(index) for index in range(width)))
         return parsed_rows
 
     @staticmethod
     def _read_shared_strings(archive: ZipFile, names: list[str]) -> list[str]:
         if "xl/sharedStrings.xml" not in names:
             return []
-        root = ElementTree.fromstring(archive.read("xl/sharedStrings.xml"))
+        root = _read_xml(archive, "xl/sharedStrings.xml")
         return ["".join(item.itertext()) for item in root.findall(f"{SPREADSHEET_NAMESPACE}si")]
 
     @staticmethod
@@ -504,15 +556,22 @@ class WorkbenchService:
         if value is None or value.text is None:
             return None
         if cell_type == "s":
-            return shared_strings[int(value.text)]
+            index = int(value.text)
+            if not 0 <= index < len(shared_strings):
+                raise ValueError("invalid shared string index")
+            return shared_strings[index]
         return value.text
 
     @staticmethod
     def _column_index(coordinate: str) -> int | None:
+        if len(coordinate) > 10 or not coordinate.isascii():
+            raise ValueError("invalid cell reference")
         letters = "".join(char for char in coordinate if char.isalpha())
         if not letters:
             return None
         result = 0
         for char in letters.upper():
             result = result * 26 + ord(char) - ord("A") + 1
+        if result > MAX_XLSX_COLUMNS:
+            raise ValueError("cell outside the worksheet")
         return result - 1

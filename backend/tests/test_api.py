@@ -1,9 +1,11 @@
 from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.db.session import get_db_session
 from app.dependencies.storage import get_blob_storage
 from app.main import create_app
@@ -180,3 +182,17 @@ def test_swagger_and_openapi_are_available() -> None:
     )
     assert workbench_import_path in schema.json()["paths"]
 
+
+
+@pytest.mark.parametrize("environment", ["development", "production"])
+def test_diagnostic_routes_only_available_in_test(environment, monkeypatch):
+    settings = get_settings().model_copy(update={"app_env": environment, "serve_frontend": False})
+    monkeypatch.setattr("app.main.get_settings", lambda: settings)
+    instance = create_app()
+    assert not any(path.startswith("/api/v1/test/") for path in instance.openapi()["paths"])
+    public = TestClient(instance)
+    assert public.get("/health").status_code == 200
+    assert public.get("/api/v1/test/ping").status_code == 404
+    assert public.get("/api/v1/test/database-value").status_code == 404
+    assert public.post("/api/v1/test/echo").status_code == 404
+    assert public.post("/api/v1/test/blob/upload").status_code == 404

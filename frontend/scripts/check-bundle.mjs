@@ -3,6 +3,10 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const dist = new URL("../dist/", import.meta.url);
+assert(
+  !(await readdir(dist)).includes("prototypes"),
+  "Archived HTML prototypes must not be published",
+);
 const manifest = JSON.parse(
   await readFile(new URL(".vite/manifest.json", dist), "utf8"),
 );
@@ -24,11 +28,20 @@ for (const chunk of mainChunks) {
 }
 
 const assets = await readdir(new URL("assets/", dist));
-const excelAssets = assets.filter((file) => /^exceljs.*\.js$/.test(file));
+const excelAssets = assets.filter((file) => /^(?:dx-)?exceljs.*\.js$/i.test(file));
 assert.equal(
   excelAssets.length,
   1,
   "Build must contain a single ExcelJS worker dependency",
+);
+const workbookCode = await readFile(
+  new URL(`assets/${excelAssets[0]}`, dist),
+  "utf8",
+);
+assert.doesNotMatch(
+  workbookCode,
+  /\belliptic\b/i,
+  "The workbook bundle must not embed elliptic",
 );
 const workers = assets.filter((file) =>
   /^file-import\.worker-.*\.js$/.test(file),
