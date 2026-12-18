@@ -161,7 +161,7 @@ async function checkDealerExport(page, project, state, versionId) {
   const saved = page.waitForResponse(
     (r) => r.request().method() !== "GET" && new URL(r.url()).pathname.endsWith("/draft"),
   );
-  const [response] = await Promise.all([saved, btn(page, "保存草稿").click()]);
+  const [response] = await Promise.all([saved, btn(page, "保存").click()]);
   verify(response.ok(), "保存试算草稿失败。");
   await page.reload({ waitUntil: "domcontentloaded" });
   await openProject(page, project, versionId);
@@ -178,7 +178,7 @@ async function checkDealerExport(page, project, state, versionId) {
     project,
     versionId,
   );
-  await btn(page, /^提交到 /).click();
+  await btn(page, /^提交方案/).click();
   await page.locator(".v19-home").waitFor();
   return "两家经销商逐行核对成功。Vol 试算保存后重开金额一致，撤销后恢复原金额。名单 Excel 和完整金额 Excel 均含零元行，项目与版本一致。";
 }

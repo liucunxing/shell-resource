@@ -139,7 +139,7 @@ async function checkTotals(page, expected) {
   );
 }
 async function acknowledge(page) {
-  const box = page.getByRole("checkbox", { name: /已核对本版预算与预留/ });
+  const box = page.getByRole("checkbox", { name: /已核对项目预算与预留/ });
   if ((await box.isEnabled()) && (await box.getAttribute("aria-checked")) !== "true")
     await box.click();
 }
@@ -168,7 +168,7 @@ function moneyRow(page, dealer) {
   return page.getByLabel(dealer + " 分配金额", { exact: true });
 }
 async function save(page) {
-  await btn(page, "保存草稿").click();
+  await btn(page, "保存").click();
   await page
     .getByText("草稿已保存", { exact: false })
     .first()
@@ -178,7 +178,7 @@ async function save(page) {
 }
 async function inspectSubmitFeedback(page) {
   const [, , , remaining] = await totals(page);
-  const submit = btn(page, /^提交到 /);
+  const submit = btn(page, /^提交方案/);
   need(remaining > 0 && (await submit.isDisabled()), "未进入有待分配金额且提交被禁用的测试状态。");
   const label = page.locator(".save-bar .save-label strong");
   await label.waitFor();
@@ -199,7 +199,7 @@ async function inspectSubmitFeedback(page) {
   return observation;
 }
 async function publish(page, project) {
-  const button = btn(page, /^提交到 /);
+  const button = btn(page, /^提交方案/);
   verify(await button.isEnabled(), "预算已配平，提交按钮仍不可用。");
   await button.click();
   await page.locator(".v19-home").waitFor();
@@ -221,7 +221,7 @@ async function allocate(page, p, versionId, onHalfAllocated) {
   await goStep(page, 3);
   const invest = p.budgetCny - reserve;
   await submitInput(moneyRow(page, paid), Math.floor(invest / 2));
-  verify(await btn(page, /^提交到 /).isDisabled(), "金额有差额时提交按钮仍可用。");
+  verify(await btn(page, /^提交方案/).isDisabled(), "金额有差额时提交按钮仍可用。");
   const hint = page.locator('[aria-label^="无法提交"]');
   verify(
     (await hint.count()) && (await hint.getAttribute("aria-label")).length > 6,

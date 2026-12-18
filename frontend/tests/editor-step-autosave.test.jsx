@@ -261,6 +261,35 @@ it("invalid input blocks next-step autosave and keeps focus on the error", async
 });
 
 
+it("keeps optional notes on the right reserve when adding, changing purpose and removing", () => {
+  const add = () => button(render(), "＋ 添加预留").props.onClick();
+  const field = label => elements(render()).find(node => node.props["aria-label"] === label).props;
+  add();
+  add();
+  expect(field("第 1 笔预留备注")).toMatchObject({ value: "", maxLength: 500 });
+  const [first, second] = harness.context.state.budgetReasons;
+  field("第 1 笔预留备注").onChange({ target: { value: first.label } });
+  expect(field("第 1 笔预留备注").value).toBe(first.label);
+  field("第 1 笔预留备注").onChange({ target: { value: "预留给二季度新店" } });
+  field("第 1 项安排原因类型").onChange({ target: { value: second.id } });
+  expect(field("第 1 笔预留备注").value).toBe("预留给二季度新店");
+  expect(field("第 2 笔预留备注").value).toBe("");
+  field("移除第 1 项预算安排").onClick();
+  expect(field("第 1 笔预留备注").value).toBe("");
+});
+
+it("treats old auto-filled labels as blank and shows submitted notes in read-only mode", () => {
+  const [reason] = harness.context.state.budgetReasons;
+  item().otherBudgets = [
+    { id: "r1", reasonId: reason.id, amount: 200, note: reason.label },
+    { id: "r2", reasonId: reason.id, amount: 300, note: "等待门店签约" },
+  ];
+  const notes = () => elements(render()).filter(node => node.props.className === "reserve-note");
+  expect(notes().map(cell => cell.props.children.props.value)).toEqual(["", "等待门店签约"]);
+  item().workflow.editable = false;
+  expect(notes().map(cell => cell.props.children)).toEqual(["—", "等待门店签约"]);
+});
+
 it("removes an empty reserve without committing or discarding another incomplete row", async () => {
   item().otherBudgets = [
     { id: "r1", reasonId: "reserve", amount: 0 },
